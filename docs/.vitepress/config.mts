@@ -12,8 +12,13 @@ export default defineConfig({
   // A dead internal link fails the build. Links to localhost (the server you
   // run yourself) are expected to be unreachable at build time.
   ignoreDeadLinks: 'localhostLinks',
-  head: [['meta', { name: 'theme-color', content: '#0f766e' }]],
+  head: [
+    // The same icon as the web UI. Head links are not rewritten for `base`.
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/Clockwork/favicon.svg' }],
+    ['meta', { name: 'theme-color', content: '#E3A33B' }],
+  ],
   themeConfig: {
+    logo: '/favicon.svg',
     nav: [
       { text: 'Guide', link: '/guide/getting-started' },
       { text: 'API', link: '/reference/api' },

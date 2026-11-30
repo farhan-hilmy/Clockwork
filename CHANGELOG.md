@@ -4,6 +4,15 @@ All notable changes to Clockwork. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-30
+
+Maintenance release. The server and `clockwork-mcp` are unchanged from 0.1.0.
+
+### Changed
+
+- CI, docs and release workflows use the current major versions of their GitHub Actions, which run on Node.js 24. GitHub is retiring Node.js 20 for actions.
+- The documentation site shows Clockwork's clock icon as its favicon and logo, and uses the brand colour.
+
 ## [0.1.0] - 2026-11-30
 
 The first release.
@@ -34,5 +43,6 @@ The first release.
 
 Nothing to do for a fresh install. If you ran Clockwork from source before 2026-11-18, read [Upgrading past the 2026-11-18 security fixes](https://farhan-hilmy.github.io/Clockwork/guide/upgrading#upgrading-past-the-2026-11-18-security-fixes).
 
-[Unreleased]: https://github.com/farhan-hilmy/Clockwork/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/farhan-hilmy/Clockwork/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/farhan-hilmy/Clockwork/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/farhan-hilmy/Clockwork/releases/tag/v0.1.0
