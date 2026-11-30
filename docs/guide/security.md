@@ -54,4 +54,4 @@ The web UI is served with a strict Content-Security-Policy (same-origin scripts 
 
 - **Request rate limiting.** Apply it in your reverse proxy, for example on `POST /api/v1/tasks/{id}/run`.
 - **`setsid`.** A shell command that detaches itself with `setsid` escapes the process-group cleanup. Shell tasks are admin-only.
-- **Masking by name.** Only secret-looking names are masked; see [Secrets](./tasks#secrets) for the rule and the names it misses.
+- **Masking by name.** Only secret-looking names are masked; see [Secrets](./tasks#secrets) for the rule. A secret under an unusual name, such as `X-Sig`, is returned as is.

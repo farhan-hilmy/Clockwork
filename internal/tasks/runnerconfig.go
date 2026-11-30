@@ -45,10 +45,14 @@ var (
 	envName     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 	sensitiveHeaders = map[string]bool{"authorization": true, "proxy-authorization": true, "cookie": true, "set-cookie": true}
-	sensitiveWords   = []string{"token", "secret", "password", "passwd", "api-key", "apikey", "api_key", "auth", "credential", "private"}
+	// Matched as case-insensitive substrings. Deliberately broad: masking a
+	// harmless value (Idempotency-Key, Monkey) only hides it in responses, while
+	// missing a secret (STRIPE_KEY) returns it in plain text.
+	sensitiveWords = []string{"token", "secret", "password", "passwd", "key", "auth", "credential", "private"}
 )
 
-// IsSensitiveName reports whether a header or environment variable name likely holds a secret.
+// IsSensitiveName reports whether a header, query parameter or environment
+// variable name likely holds a secret.
 func IsSensitiveName(name string) bool {
 	n := strings.ToLower(name)
 	if sensitiveHeaders[n] {

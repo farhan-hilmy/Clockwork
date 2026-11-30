@@ -28,10 +28,10 @@ Compose binds the port to `127.0.0.1` only. To reach Clockwork from other machin
 Each release publishes a Docker image for `linux/amd64` and `linux/arm64`:
 
 ```sh
-docker pull ghcr.io/farhan-hilmy/clockwork:0.1.0
+docker pull ghcr.io/farhan-hilmy/clockwork:0.1.2
 ```
 
-Tags are the exact version (`0.1.0`), the minor version (`0.1`, which follows patch releases) and `latest`. Compose builds from source by default. To run a released image with it instead, replace the `build:` block of the `clockwork` service in `docker-compose.yml` with `image: ghcr.io/farhan-hilmy/clockwork:0.1.0`. What changed in each release is in the [changelog](https://github.com/farhan-hilmy/Clockwork/blob/main/CHANGELOG.md).
+Tags are the exact version (`0.1.2`), the minor version (`0.1`, which follows patch releases) and `latest`. Compose builds from source by default. To run a released image with it instead, replace the `build:` block of the `clockwork` service in `docker-compose.yml` with `image: ghcr.io/farhan-hilmy/clockwork:0.1.2`. What changed in each release is in the [changelog](https://github.com/farhan-hilmy/Clockwork/blob/main/CHANGELOG.md).
 
 ## Where data lives
 

@@ -89,3 +89,32 @@ func TestApplicationTaskLimits(t *testing.T) {
 		}
 	}
 }
+
+// Security: names that hold secrets are masked, including a plain "key"
+// (STRIPE_KEY was returned in plain text before 0.1.2).
+func TestSecretLookingNames(t *testing.T) {
+	for name, want := range map[string]bool{
+		"Authorization": true, "Proxy-Authorization": true, "Cookie": true, "set-cookie": true,
+		"X-Api-Key": true, "api_key": true, "STRIPE_KEY": true, "X-Signing-Key": true, "AWS_SECRET_ACCESS_KEY": true,
+		"PGPASSWORD": true, "db_passwd": true, "access_token": true, "X-Auth-User": true, "GCP_CREDENTIALS": true,
+		"private_pem": true, "Idempotency-Key": true, // harmless, but masked: over-masking is the safe side
+		"Accept": false, "Content-Type": false, "X-Request-Id": false, "page": false, "limit": false, "LANG": false, "TZ": false,
+	} {
+		if got := IsSensitiveName(name); got != want {
+			t.Errorf("IsSensitiveName(%q) = %v, want %v", name, got, want)
+		}
+	}
+
+	r := Redact(Runner{Type: RunnerHTTP, Config: json.RawMessage(
+		`{"url":"https://api.example.com","headers":{"X-Signing-Key":"k1","Accept":"text/plain"},"query":{"key":"k2","page":"3"}}`)})
+	var c struct{ Headers, Query map[string]string }
+	if err := json.Unmarshal(r.Config, &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Headers["X-Signing-Key"] != Mask || c.Query["key"] != Mask {
+		t.Errorf("key-named values not masked: %+v", c)
+	}
+	if c.Headers["Accept"] != "text/plain" || c.Query["page"] != "3" {
+		t.Errorf("ordinary values masked: %+v", c)
+	}
+}

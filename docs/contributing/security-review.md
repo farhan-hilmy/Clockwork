@@ -1,6 +1,6 @@
 # Security review brief
 
-This page is for an external security reviewer. It describes what Clockwork is, who it trusts, what it claims to guarantee, where to look, and how to set up a test instance. Version under review: [v0.1.1](https://github.com/farhan-hilmy/Clockwork/releases/tag/v0.1.1).
+This page is for an external security reviewer. It describes what Clockwork is, who it trusts, what it claims to guarantee, where to look, and how to set up a test instance. Version under review: [v0.1.2](https://github.com/farhan-hilmy/Clockwork/releases/tag/v0.1.2).
 
 ## What we are asking for
 
@@ -85,7 +85,7 @@ These are documented on the [Security](../guide/security) page. We know about th
 
 - **No rate limiting.** It is expected in the reverse proxy.
 - **Secrets are stored in plain text** in Postgres: task secrets, and webhook signing secrets, which are needed to sign.
-- **Masking is name-based.** Secrets in a URL path, a request body, or under a name that does not match the rule (a plain `key`, such as `STRIPE_KEY`) are returned in plain text. See [Secrets](../guide/tasks#secrets).
+- **Masking is name-based.** Secrets in a URL path, a request body, or under a name the rule does not recognise (such as `X-Sig`) are returned in plain text. The rule is deliberately broad; see [Secrets](../guide/tasks#secrets). Before 0.1.2 it missed a plain `key`.
 - **The admin token comparison** is constant-time only for tokens of the right length, so its length may be measurable.
 - **`setsid`** lets a shell command escape the process-group cleanup. Shell tasks are admin-only.
 - **The admin token in `localStorage`** is readable by any script on the origin, which the CSP is meant to prevent.
@@ -104,7 +104,7 @@ Requires Docker with Compose v2, `curl` and `jq`.
 
 ```sh
 git clone https://github.com/farhan-hilmy/Clockwork.git && cd Clockwork
-git checkout v0.1.1
+git checkout v0.1.2
 cp .env.example .env
 # In .env: set CLOCKWORK_ADMIN_TOKEN and POSTGRES_PASSWORD (openssl rand -hex 32).
 # Optional, to test the shell boundary: CLOCKWORK_ENABLE_SHELL=true

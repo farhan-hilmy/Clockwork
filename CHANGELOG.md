@@ -4,14 +4,20 @@ All notable changes to Clockwork. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-11-30
+
+### Security
+
+- Header, query parameter and environment variable names containing `key` are now masked as `********` in API responses. Before, only `api-key`, `apikey` and `api_key` were, so values such as `STRIPE_KEY` or `X-Signing-Key` were returned in plain text to anyone who could read the task: the operator, or the application that owns it. The docs had wrongly said `*key*` names were masked.
+
 ### Added
 
 - `SECURITY.md`: how to report a vulnerability privately.
 - A [security review brief](https://farhan-hilmy.github.io/Clockwork/contributing/security-review) for external reviewers: trust boundaries, the properties Clockwork claims, where to look, and how to set up a test instance.
 
-### Fixed
+### Upgrading
 
-- The docs said secret names containing `key` are masked. They are not: only `api-key`, `apikey` and `api_key` are. The [Secrets](https://farhan-hilmy.github.io/Clockwork/guide/tasks#secrets) section now lists the exact rule.
+- More values are masked, including harmless ones such as `Idempotency-Key`. Clients that read a task, change it and send it back keep working: a value sent back as `********` keeps the stored one. As before, changing a task's URL to another host requires entering its masked values again.
 
 ## [0.1.1] - 2026-11-30
 
@@ -52,6 +58,7 @@ The first release.
 
 Nothing to do for a fresh install. If you ran Clockwork from source before 2026-11-18, read [Upgrading past the 2026-11-18 security fixes](https://farhan-hilmy.github.io/Clockwork/guide/upgrading#upgrading-past-the-2026-11-18-security-fixes).
 
-[Unreleased]: https://github.com/farhan-hilmy/Clockwork/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/farhan-hilmy/Clockwork/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/farhan-hilmy/Clockwork/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/farhan-hilmy/Clockwork/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/farhan-hilmy/Clockwork/releases/tag/v0.1.0
