@@ -1,0 +1,38 @@
+# Changelog
+
+All notable changes to Clockwork. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may contain breaking changes; they are always listed under **Upgrading**.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-11-30
+
+The first release.
+
+### Scheduling and execution
+
+- HTTP and shell tasks, on 5-field cron schedules in any IANA timezone, or on demand with **Run now**.
+- Misfire policy (`skip`, `run_once`) and concurrency policy (`forbid`, `allow`); daylight saving time handled.
+- Retries with exponential backoff; timeouts; every attempt recorded with its status, duration and an output excerpt.
+- At-least-once execution on Postgres: `SKIP LOCKED` claiming, 30-second leases with recovery, graceful shutdown that records interrupted runs and retries them.
+
+### Integration
+
+- Applications with their own `cwk_` API keys, stored as SHA-256 hashes. An application only sees its own tasks, runs and webhooks.
+- `Idempotency-Key` on **Run now**; OpenAPI 3.1 document at `GET /api/v1/openapi.json`.
+- Signed webhooks (HMAC-SHA256) for every run event, from a transactional outbox, retried for up to a day, with a delivery log and redelivery.
+- `clockwork-mcp`: an MCP server that lets AI agents manage an application's tasks, using the application's key. Run output is marked as untrusted.
+
+### Operating
+
+- Web UI: dashboard with run statistics, task editor, run history with filters, integrations (applications, keys, webhooks), settings.
+- `CLOCKWORK_RETENTION`: optional deletion of old run history and webhook deliveries.
+- Security: shell tasks off by default and limited to the operator; application tasks limited to public addresses; same-origin redirects only; per-application limits (`CLOCKWORK_APP_MAX_*`); strict Content-Security-Policy. An internal review was done; see [Security](https://farhan-hilmy.github.io/Clockwork/guide/security).
+- Docker image for `linux/amd64` and `linux/arm64`, running as a non-root user; Docker Compose setup.
+- Documentation at <https://farhan-hilmy.github.io/Clockwork/>.
+
+### Upgrading
+
+Nothing to do for a fresh install. If you ran Clockwork from source before 2026-11-18, read [Upgrading past the 2026-11-18 security fixes](https://farhan-hilmy.github.io/Clockwork/guide/upgrading#upgrading-past-the-2026-11-18-security-fixes).
+
+[Unreleased]: https://github.com/farhan-hilmy/Clockwork/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/farhan-hilmy/Clockwork/releases/tag/v0.1.0

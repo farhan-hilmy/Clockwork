@@ -47,4 +47,4 @@ Open <http://localhost:8080> and sign in with your admin token.
 
 ## License
 
-Not yet chosen.
+[Apache License 2.0](LICENSE). Changes are listed in the [changelog](CHANGELOG.md).

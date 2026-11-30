@@ -23,6 +23,16 @@ Open <http://localhost:8080> and sign in with your admin token.
 
 Compose binds the port to `127.0.0.1` only. To reach Clockwork from other machines, put a TLS-terminating reverse proxy in front of it.
 
+## Released images
+
+Each release publishes a Docker image for `linux/amd64` and `linux/arm64`:
+
+```sh
+docker pull ghcr.io/farhan-hilmy/clockwork:0.1.0
+```
+
+Tags are the exact version (`0.1.0`), the minor version (`0.1`, which follows patch releases) and `latest`. Compose builds from source by default. To run a released image with it instead, replace the `build:` block of the `clockwork` service in `docker-compose.yml` with `image: ghcr.io/farhan-hilmy/clockwork:0.1.0`. What changed in each release is in the [changelog](https://github.com/farhan-hilmy/Clockwork/blob/main/CHANGELOG.md).
+
 ## Where data lives
 
 Task definitions and history live in the `pgdata` volume, so they survive restarts and `docker compose down`. Only `docker compose down -v` deletes them.

@@ -40,6 +40,12 @@ docker run --rm -v "$PWD:/src:ro" -w /src -e GOFLAGS=-buildvcs=false \
   golang:1.26 go test -race -p 1 ./...
 ```
 
+## Releasing
+
+1. Move the entries under `## [Unreleased]` in `CHANGELOG.md` into a new `## [x.y.z] - YYYY-MM-DD` section, update the links at the bottom, and merge that to `main`.
+2. Tag the commit and push the tag: `git tag -a vx.y.z -m "Clockwork x.y.z" && git push origin vx.y.z`.
+3. `.github/workflows/release.yml` then publishes the Docker image `ghcr.io/farhan-hilmy/clockwork` (`x.y.z`, `x.y` and `latest`, for amd64 and arm64), and a GitHub Release with `clockwork-mcp` binaries, checksums and that version's changelog section. It fails if the changelog has no section for the version.
+
 ## This documentation
 
 The site is built with [VitePress](https://vitepress.dev) from `docs/`, and published to GitHub Pages from `main`.

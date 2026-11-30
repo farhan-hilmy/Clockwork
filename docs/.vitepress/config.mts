@@ -65,5 +65,8 @@ export default defineConfig({
     socialLinks: [{ icon: 'github', link: repo }],
     editLink: { pattern: `${repo}/edit/main/docs/:path`, text: 'Edit this page on GitHub' },
     outline: [2, 3],
+    footer: {
+      message: `Released under the <a href="${repo}/blob/main/LICENSE">Apache License 2.0</a>.`,
+    },
   },
 })

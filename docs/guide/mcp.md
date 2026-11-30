@@ -20,7 +20,7 @@ It refuses to start with the admin token.
    go install github.com/farhan-hilmy/clockwork/cmd/clockwork-mcp@latest
    ```
 
-   Or build it from a checkout with `go build -o clockwork-mcp ./cmd/clockwork-mcp`.
+   Or download a binary for Linux, macOS or Windows from the [releases page](https://github.com/farhan-hilmy/Clockwork/releases) (check it against `checksums.txt`), or build it from a checkout with `go build -o clockwork-mcp ./cmd/clockwork-mcp`.
 
 3. **Register it with your MCP client.** It is configured through two environment variables:
 
