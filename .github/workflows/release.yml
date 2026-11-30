@@ -72,6 +72,8 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest
       - uses: docker/build-push-action@v6
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -128,9 +130,16 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Only these two: build-push-action also uploads a build record artifact,
+      # which download-artifact cannot extract.
       - uses: actions/download-artifact@v4
         with:
-          path: artifacts
+          name: notes
+          path: artifacts/notes
+      - uses: actions/download-artifact@v4
+        with:
+          name: binaries
+          path: artifacts/binaries
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
