@@ -3,7 +3,7 @@
 // It never runs tasks itself: each pass inserts one queued execution per due
 // occurrence and advances the task's next_run_at, in a single transaction.
 // Workers (M3) pick up queued executions independently, so a slow task cannot
-// delay scheduling. See docs/ARCHITECTURE.md §3.
+// delay scheduling. See docs/reference/architecture.md §3.
 package scheduler
 
 import (

@@ -1,0 +1,69 @@
+import { defineConfig } from 'vitepress'
+
+const repo = 'https://github.com/farhan-hilmy/Clockwork'
+
+export default defineConfig({
+  title: 'Clockwork',
+  description: 'Self-hosted automation and task scheduling for developers.',
+  // Served from https://farhan-hilmy.github.io/Clockwork/ by GitHub Pages.
+  base: '/Clockwork/',
+  cleanUrls: true,
+  lastUpdated: true,
+  // A dead internal link fails the build. Links to localhost (the server you
+  // run yourself) are expected to be unreachable at build time.
+  ignoreDeadLinks: 'localhostLinks',
+  head: [['meta', { name: 'theme-color', content: '#0f766e' }]],
+  themeConfig: {
+    nav: [
+      { text: 'Guide', link: '/guide/getting-started' },
+      { text: 'API', link: '/reference/api' },
+      { text: 'Architecture', link: '/reference/architecture' },
+    ],
+    sidebar: [
+      {
+        text: 'Getting started',
+        items: [
+          { text: 'Install and run', link: '/guide/getting-started' },
+          { text: 'Configuration', link: '/guide/configuration' },
+          { text: 'Upgrading', link: '/guide/upgrading' },
+        ],
+      },
+      {
+        text: 'Using Clockwork',
+        items: [
+          { text: 'Tasks and schedules', link: '/guide/tasks' },
+          { text: 'Runs and retries', link: '/guide/runs' },
+          { text: 'Applications and API keys', link: '/guide/applications' },
+          { text: 'Webhooks', link: '/guide/webhooks' },
+          { text: 'AI agents (MCP)', link: '/guide/mcp' },
+        ],
+      },
+      {
+        text: 'Operating',
+        items: [
+          { text: 'Security', link: '/guide/security' },
+          { text: 'Troubleshooting', link: '/guide/troubleshooting' },
+        ],
+      },
+      {
+        text: 'Reference',
+        items: [
+          { text: 'API overview', link: '/reference/api' },
+          { text: 'Endpoints', link: '/reference/endpoints' },
+          { text: 'Architecture', link: '/reference/architecture' },
+        ],
+      },
+      {
+        text: 'Contributing',
+        items: [
+          { text: 'Development', link: '/contributing/development' },
+          { text: 'Definition of done', link: '/contributing/definition-of-done' },
+        ],
+      },
+    ],
+    search: { provider: 'local' },
+    socialLinks: [{ icon: 'github', link: repo }],
+    editLink: { pattern: `${repo}/edit/main/docs/:path`, text: 'Edit this page on GitHub' },
+    outline: [2, 3],
+  },
+})

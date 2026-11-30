@@ -934,6 +934,9 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
           }
@@ -1478,7 +1481,7 @@
         }
       },
       "Conflict": {
-        "description": "Conflicts with the current state, such as a duplicate name",
+        "description": "Conflicts with the current state, such as a duplicate name (`conflict`), or an application limit was reached (`limit_reached`)",
         "content": {
           "application/json": {
             "schema": {

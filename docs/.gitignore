@@ -1,0 +1,5 @@
+node_modules/
+.vitepress/cache/
+.vitepress/dist/
+# Generated from internal/httpapi/openapi.json by .vitepress/gen-api.mjs
+reference/endpoints.md

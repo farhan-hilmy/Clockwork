@@ -1,6 +1,6 @@
 # Definition of done
 
-The MVP is done when all 16 points below pass. Agreed on 2026-11-12, as the exit criterion of milestone M7 in [ARCHITECTURE.md](ARCHITECTURE.md#7-milestones).
+The MVP is done when all 16 points below pass. Agreed on 2026-11-12, as the exit criterion of milestone M7 in [Architecture](../reference/architecture#7-milestones).
 
 Each point is checked in one or more of three ways:
 
@@ -32,7 +32,7 @@ Each point is checked in one or more of three ways:
 Against a fresh Docker Compose install:
 
 ```sh
-cp .env.example .env            # set CLOCKWORK_ADMIN_TOKEN
+cp .env.example .env            # set CLOCKWORK_ADMIN_TOKEN and POSTGRES_PASSWORD
 docker compose up -d --build
 CLOCKWORK_URL=http://localhost:8080 CLOCKWORK_ADMIN_TOKEN=... go run ./scripts/acceptance
 ```

@@ -22,7 +22,7 @@ const (
 	RunnerShell RunnerType = "shell"
 )
 
-// Misfire and concurrency policies. See docs/ARCHITECTURE.md §3.
+// Misfire and concurrency policies. See docs/reference/architecture.md §3.
 const (
 	MisfireSkip    = "skip"
 	MisfireRunOnce = "run_once"

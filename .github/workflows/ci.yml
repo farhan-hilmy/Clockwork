@@ -26,7 +26,7 @@ jobs:
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 20
     env:
       CLOCKWORK_TEST_DATABASE_URL: postgres://postgres:dev@localhost:5432/clockwork_test?sslmode=disable
-      # Minimum statement coverage of internal/ (docs/DEFINITION_OF_DONE.md, point 16).
+      # Minimum statement coverage of internal/ (docs/contributing/definition-of-done.md, point 16).
       MIN_COVERAGE: "70"
     steps:
       - uses: actions/checkout@v4
@@ -73,6 +73,24 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm test
+      - run: npm run build
+
+  docs:
+    name: Docs site (build, dead links)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+      - run: npm ci
+      # Generates the API reference from internal/httpapi/openapi.json, and
+      # fails on a dead internal link.
       - run: npm run build
 
   image:

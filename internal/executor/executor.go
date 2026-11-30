@@ -6,7 +6,7 @@
 // timeout, records the result, and queues the next attempt with exponential
 // backoff when the failure is retryable.
 //
-// Reliability (docs/ARCHITECTURE.md §3):
+// Reliability (docs/reference/architecture.md §3):
 //   - Every running execution holds a lease that its worker renews. A worker
 //     that crashes or hangs stops renewing; a recovery sweep then marks the
 //     execution interrupted and applies the retry policy.

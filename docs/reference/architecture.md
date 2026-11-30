@@ -152,11 +152,13 @@ Integrations for repository sync, social scheduling and Entropy are separate app
 | M4 Reliability | `SKIP LOCKED` claiming, concurrency policy, lease recovery, graceful shutdown | concurrent-worker and crash-recovery tests pass |
 | M5 Integration | apps and API keys, ownership, idempotency keys, OpenAPI, example integration | app A cannot see app B's tasks or executions |
 | M6 Webhooks | lifecycle events, signed delivery, retries, delivery log | events delivered with signature; failures retried and tracked |
-| M7 Polish | dashboard, integrations view, filters, docs, test coverage, CI | the 16-point [definition of done](DEFINITION_OF_DONE.md) passes |
+| M7 Polish | dashboard, integrations view, filters, docs, test coverage, CI | the 16-point [definition of done](../contributing/definition-of-done) passes |
 
 After the MVP:
 
 | # | Scope | Exit criteria |
 |---|---|---|
-| M8 MCP server | `clockwork-mcp`: task, run and stats tools for AI agents, application key only, untrusted run output marked ([MCP.md](MCP.md)) | a stdio client creates, runs and reads a task with an application key; the admin token is refused; applications stay isolated |
+| M8 MCP server | `clockwork-mcp`: task, run and stats tools for AI agents, application key only, untrusted run output marked ([AI agents](../guide/mcp)) | a stdio client creates, runs and reads a task with an application key; the admin token is refused; applications stay isolated |
 | M9 Retention | `CLOCKWORK_RETENTION`: batched hourly deletion of finished history, partial indexes, shown in Settings | old finished runs and deliveries are deleted; recent and unfinished ones are kept; off deletes nothing |
+| Security pass | internal review of the whole codebase; fixes for every finding, application limits, CSP ([Security](../guide/security)) | every finding fixed with a test, or documented as an accepted risk; CI green |
+| M10 Documentation site | this site: VitePress from `docs/`, API reference generated from the OpenAPI document, deployed to GitHub Pages | CI builds the site and fails on dead links; `main` deploys it |

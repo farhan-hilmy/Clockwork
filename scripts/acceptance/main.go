@@ -1,4 +1,4 @@
-// Command acceptance checks docs/DEFINITION_OF_DONE.md against a running
+// Command acceptance checks docs/contributing/definition-of-done.md against a running
 // Clockwork, usually a fresh Docker Compose install.
 //
 //	CLOCKWORK_URL=http://localhost:8080 CLOCKWORK_ADMIN_TOKEN=... go run ./scripts/acceptance
