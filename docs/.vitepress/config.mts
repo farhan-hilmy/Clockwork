@@ -63,6 +63,7 @@ export default defineConfig({
         items: [
           { text: 'Development', link: '/contributing/development' },
           { text: 'Definition of done', link: '/contributing/definition-of-done' },
+          { text: 'Security review brief', link: '/contributing/security-review' },
         ],
       },
     ],

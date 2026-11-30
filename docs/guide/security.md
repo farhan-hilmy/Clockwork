@@ -1,7 +1,9 @@
 # Security
 
 ::: warning Review status
-An internal review of the whole codebase was done on 2026-11-18. It found no break in isolation between applications, and every finding was fixed or is listed under [Not handled by Clockwork](#not-handled-by-clockwork). It was not an external audit: have one done before exposing Clockwork to an untrusted network.
+An internal review of the whole codebase was done on 2026-11-18. It found no break in isolation between applications, and every finding was fixed or is listed under [Not handled by Clockwork](#not-handled-by-clockwork). It was not an external audit: have one done before exposing Clockwork to an untrusted network. The [security review brief](../contributing/security-review) is the starting point for a reviewer.
+
+To report a vulnerability, follow the [security policy](https://github.com/farhan-hilmy/Clockwork/blob/main/SECURITY.md): privately, not in a public issue.
 :::
 
 ## Tokens
@@ -52,3 +54,4 @@ The web UI is served with a strict Content-Security-Policy (same-origin scripts 
 
 - **Request rate limiting.** Apply it in your reverse proxy, for example on `POST /api/v1/tasks/{id}/run`.
 - **`setsid`.** A shell command that detaches itself with `setsid` escapes the process-group cleanup. Shell tasks are admin-only.
+- **Masking by name.** Only secret-looking names are masked; see [Secrets](./tasks#secrets) for the rule and the names it misses.

@@ -73,7 +73,11 @@ The exact semantics are in [Architecture](../reference/architecture#3-scheduling
 
 ## Secrets
 
-Secret-looking headers, query parameters and environment variables (`Authorization`, `Cookie`, `*token*`, `*secret*`, `*password*`, `*key*` and similar) are returned as `********`.
+Secret-looking headers, query parameters and environment variables are returned as `********`. A name counts as secret-looking if it is `Authorization`, `Proxy-Authorization`, `Cookie` or `Set-Cookie`, or if it contains, in any case, `token`, `secret`, `password`, `passwd`, `api-key`, `apikey`, `api_key`, `auth`, `credential` or `private`.
+
+::: warning Names that are not masked
+A plain `key` is not on the list, so a value named `STRIPE_KEY` or `X-Signing-Key` is returned as is. Name secrets so they match, for example `STRIPE_SECRET_KEY` or `X-Api-Key`.
+:::
 
 To keep a stored secret when you update a task, send `********` back unchanged. That only works while the URL keeps the same scheme, host and port: if you point the task elsewhere, enter the secret again, so a changed URL can never carry the old secret to a new host.
 

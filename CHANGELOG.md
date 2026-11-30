@@ -4,6 +4,15 @@ All notable changes to Clockwork. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- `SECURITY.md`: how to report a vulnerability privately.
+- A [security review brief](https://farhan-hilmy.github.io/Clockwork/contributing/security-review) for external reviewers: trust boundaries, the properties Clockwork claims, where to look, and how to set up a test instance.
+
+### Fixed
+
+- The docs said secret names containing `key` are masked. They are not: only `api-key`, `apikey` and `api_key` are. The [Secrets](https://farhan-hilmy.github.io/Clockwork/guide/tasks#secrets) section now lists the exact rule.
+
 ## [0.1.1] - 2026-11-30
 
 Maintenance release. The server and `clockwork-mcp` are unchanged from 0.1.0.
