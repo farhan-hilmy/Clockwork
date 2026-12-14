@@ -56,13 +56,16 @@ func TestSchedulerAndExecutorRecordMetrics(t *testing.T) {
 		t.Fatalf("busy workers = %v after the run", got)
 	}
 
-	// Five minutes late: a misfire under the default skip policy, nothing queued.
+	// Five minutes late: a misfire under the default skip policy. The missed
+	// occurrences are dropped; the latest one is on time and still queued.
 	e.clock.advance(5 * time.Minute)
 	if _, err := sched.Tick(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if got := val("clockwork_scheduler_misfires_total", "policy", "skip"); got != 1 {
 		t.Fatalf("misfires = %v, want 1", got)
+	}
+	for runOnce() {
 	}
 
 	// A retryable failure.
