@@ -4,9 +4,15 @@ All notable changes to Clockwork. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
 ### Added
 
 - Prometheus metrics at `/metrics`, enabled by setting `CLOCKWORK_METRICS_TOKEN`: runs finished, retried, skipped and recovered; queued and due runs and how long the oldest has waited; scheduler lag and misfires; webhook deliveries and backlog; retention deletions; background loop errors; API requests by route; database pool usage. See [Monitoring](https://farhan-hilmy.github.io/Clockwork/guide/monitoring) for the metric list, scrape config and example alerts.
+
+### Upgrading
+
+- Nothing to do: there are no database migrations, and `/metrics` answers 404 until `CLOCKWORK_METRICS_TOKEN` is set. The metrics token must be at least 16 characters and differ from the admin token, or the server refuses to start.
 
 ## [0.1.2] - 2026-11-30
 
@@ -62,7 +68,8 @@ The first release.
 
 Nothing to do for a fresh install. If you ran Clockwork from source before 2026-11-18, read [Upgrading past the 2026-11-18 security fixes](https://farhan-hilmy.github.io/Clockwork/guide/upgrading#upgrading-past-the-2026-11-18-security-fixes).
 
-[Unreleased]: https://github.com/farhan-hilmy/Clockwork/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/farhan-hilmy/Clockwork/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/farhan-hilmy/Clockwork/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/farhan-hilmy/Clockwork/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/farhan-hilmy/Clockwork/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/farhan-hilmy/Clockwork/releases/tag/v0.1.0
