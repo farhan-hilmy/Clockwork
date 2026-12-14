@@ -30,6 +30,7 @@ import (
 
 	"github.com/farhan-hilmy/clockwork/internal/executions"
 	"github.com/farhan-hilmy/clockwork/internal/ids"
+	"github.com/farhan-hilmy/clockwork/internal/metrics"
 	"github.com/farhan-hilmy/clockwork/internal/runners"
 	"github.com/farhan-hilmy/clockwork/internal/tasks"
 	"github.com/farhan-hilmy/clockwork/internal/webhooks"
@@ -65,6 +66,8 @@ type Options struct {
 	// AppMaxTimeout caps an application task's timeout at run time, including
 	// tasks saved before the limit existed. Zero means no cap.
 	AppMaxTimeout time.Duration
+	// Metrics records runs and loop errors. Nil records nothing.
+	Metrics *metrics.Metrics
 	// Now is an injectable clock for tests. Defaults to time.Now.
 	Now    func() time.Time
 	Logger *slog.Logger
@@ -82,6 +85,7 @@ type Pool struct {
 	appsPriv bool
 	appMax   int
 	appTO    time.Duration
+	metrics  *metrics.Metrics
 	now      func() time.Time
 	log      *slog.Logger
 }
@@ -89,7 +93,8 @@ type Pool struct {
 // New builds a Pool.
 func New(db *pgxpool.Pool, o Options) *Pool {
 	p := &Pool{db: db, workers: o.Workers, poll: o.PollInterval, grace: o.ShutdownGrace,
-		lease: o.Lease, recovery: o.RecoveryInterval, runners: o.Runners, appsPriv: o.AppsMayReachPrivate, appMax: o.AppMaxRunning, appTO: o.AppMaxTimeout, now: o.Now, log: o.Logger}
+		lease: o.Lease, recovery: o.RecoveryInterval, runners: o.Runners, appsPriv: o.AppsMayReachPrivate, appMax: o.AppMaxRunning, appTO: o.AppMaxTimeout,
+		metrics: o.Metrics, now: o.Now, log: o.Logger}
 	if p.workers <= 0 {
 		p.workers = 4
 	}
@@ -157,6 +162,7 @@ func (p *Pool) Run(ctx context.Context) {
 			<-slots
 			if err != nil && ctx.Err() == nil {
 				p.log.Error("claim execution failed", "err", err)
+				p.metrics.BackgroundError("executor")
 			}
 			select {
 			case <-ctx.Done():
@@ -286,12 +292,14 @@ func (p *Pool) claimOne(ctx context.Context) (claimed, claimOutcome, error) {
 	}
 	if outcome == claimSkipped {
 		p.log.Info("execution skipped: previous run still active", "execution_id", e.id, "task_id", e.taskID)
+		p.metrics.ExecutionSkipped(e.appID)
 	}
 	return e, outcome, nil
 }
 
 // execute runs one claimed execution, renewing its lease, and records the outcome.
 func (p *Pool) execute(ctx context.Context, e claimed) {
+	defer p.metrics.WorkerBusy()()
 	runCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	stopHeartbeat := p.heartbeat(runCtx, e.id, cancel)
@@ -326,12 +334,18 @@ func (p *Pool) execute(ctx context.Context, e claimed) {
 	recCtx, cancelRec := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancelRec()
 	finished := e.startedAt.Add(duration).Truncate(time.Microsecond)
-	err := pgx.BeginFunc(recCtx, p.db, func(tx pgx.Tx) error {
-		return p.finish(recCtx, tx, e.attempt, status, output, failure, retryAt, finished, duration.Milliseconds())
+	var recorded bool
+	err := pgx.BeginFunc(recCtx, p.db, func(tx pgx.Tx) (err error) {
+		recorded, err = p.finish(recCtx, tx, e.attempt, status, output, failure, retryAt, finished, duration.Milliseconds())
+		return err
 	})
 	if err != nil {
 		p.log.Error("record execution result failed", "execution_id", e.id, "err", err)
+		p.metrics.BackgroundError("executor")
 		return
+	}
+	if recorded {
+		p.metrics.ExecutionFinished(e.appID, string(e.runnerType), status, duration)
 	}
 
 	attrs := []any{"execution_id", e.id, "task_id", e.taskID, "attempt", e.number, "status", status, "duration_ms", duration.Milliseconds()}
@@ -428,9 +442,10 @@ type errorDoc struct {
 }
 
 // finish records the outcome of a running attempt and, when retryAt is set,
-// queues the next attempt in the same transaction.
+// queues the next attempt in the same transaction. It reports false when the
+// attempt was no longer running, so nothing was recorded.
 func (p *Pool) finish(ctx context.Context, tx pgx.Tx, a attempt, status string, output json.RawMessage,
-	failure *runners.Failure, retryAt *time.Time, finished time.Time, durationMS int64) error {
+	failure *runners.Failure, retryAt *time.Time, finished time.Time, durationMS int64) (bool, error) {
 	var errJSON []byte
 	if failure != nil {
 		errJSON, _ = json.Marshal(errorDoc{Failure: failure, RetryAt: retryAt})
@@ -440,12 +455,12 @@ func (p *Pool) finish(ctx context.Context, tx pgx.Tx, a attempt, status string, 
 		WHERE id = $1 AND status = 'running'`,
 		a.id, status, nullJSON(output), nullJSON(errJSON), finished, durationMS)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if tag.RowsAffected() == 0 {
 		// The row changed under us (deleted with its task, or recovered after an
 		// expired lease). Its new owner decides what happens next.
-		return nil
+		return false, nil
 	}
 	if retryAt != nil {
 		if _, err := tx.Exec(ctx, `INSERT INTO executions
@@ -453,10 +468,10 @@ func (p *Pool) finish(ctx context.Context, tx pgx.Tx, a attempt, status string, 
 			VALUES ($1, $2, $3, $4, 'queued', $5, $6, $7, $8)
 			ON CONFLICT DO NOTHING`,
 			ids.New("exe"), a.taskID, a.appID, a.trigger, a.number+1, a.scheduledFor, finished, *retryAt); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return emit(ctx, tx, a.id, a.appID, eventFor[status], p.clock())
+	return true, emit(ctx, tx, a.id, a.appID, eventFor[status], p.clock())
 }
 
 // eventFor maps the status an attempt ends in to the webhook event announcing it.
@@ -483,6 +498,7 @@ func (p *Pool) recoveryLoop(ctx context.Context) {
 	for {
 		if n, err := p.RecoverExpired(ctx); err != nil && ctx.Err() == nil {
 			p.log.Error("lease recovery failed", "err", err)
+			p.metrics.BackgroundError("recovery")
 		} else if n > 0 {
 			p.log.Warn("recovered executions with expired leases", "count", n)
 		}
@@ -524,7 +540,7 @@ func (p *Pool) RecoverExpired(ctx context.Context) (int, error) {
 			f := &runners.Failure{Kind: runners.KindInterrupted, Retryable: true,
 				Message: "lease expired: the worker running this attempt stopped responding (crash or stall)"}
 			retryAt := p.retryAt(a, f)
-			if err := p.finish(ctx, tx, a, executions.StatusInterrupted, nil, f, retryAt, now, now.Sub(a.startedAt).Milliseconds()); err != nil {
+			if _, err := p.finish(ctx, tx, a, executions.StatusInterrupted, nil, f, retryAt, now, now.Sub(a.startedAt).Milliseconds()); err != nil {
 				return fmt.Errorf("recover %s: %w", a.id, err)
 			}
 			p.log.Warn("execution interrupted: lease expired", "execution_id", a.id, "task_id", a.taskID, "attempt", a.number, "retry_at", retryAt)
@@ -532,6 +548,9 @@ func (p *Pool) RecoverExpired(ctx context.Context) (int, error) {
 		n = len(expired)
 		return nil
 	})
+	if err == nil {
+		p.metrics.LeasesExpired(n)
+	}
 	return n, err
 }
 

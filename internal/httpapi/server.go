@@ -15,6 +15,7 @@ import (
 
 	"github.com/farhan-hilmy/clockwork/internal/apps"
 	"github.com/farhan-hilmy/clockwork/internal/executions"
+	"github.com/farhan-hilmy/clockwork/internal/metrics"
 	"github.com/farhan-hilmy/clockwork/internal/tasks"
 	"github.com/farhan-hilmy/clockwork/internal/webhooks"
 )
@@ -36,6 +37,10 @@ type Deps struct {
 	WebDir     string // directory with the built UI; empty disables UI serving
 	Logger     *slog.Logger
 	Version    string
+	// Metrics is served at /metrics to bearers of MetricsToken. Either one empty
+	// leaves /metrics answering 404.
+	Metrics      *metrics.Metrics
+	MetricsToken string
 }
 
 // NewRouter builds the HTTP handler.
@@ -46,6 +51,7 @@ func NewRouter(d Deps) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(requestLogger(d.Logger))
+	r.Use(requestMetrics(d.Metrics))
 	r.Use(middleware.Recoverer)
 	r.Use(securityHeaders)
 
@@ -62,6 +68,7 @@ func NewRouter(d Deps) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ready", "database": "ok"})
 	})
+	r.Method(http.MethodGet, "/metrics", metricsEndpoint(d.Metrics, d.MetricsToken))
 
 	h := &taskHandlers{svc: d.Tasks, log: d.Logger}
 	eh := &executionHandlers{svc: d.Executions, tasks: h}
@@ -173,7 +180,7 @@ func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
 			start := time.Now()
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			next.ServeHTTP(ww, r)
-			if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
+			if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/metrics" {
 				return
 			}
 			// The query string is not logged: it may carry secrets in future endpoints.

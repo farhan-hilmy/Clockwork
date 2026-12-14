@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/farhan-hilmy/clockwork/internal/metrics"
 )
 
 // Options configures a Sweeper.
@@ -30,6 +32,8 @@ type Options struct {
 	// MaxBatches bounds one sweep per table; the rest waits for the next sweep.
 	// Defaults to 1000 (a million rows).
 	MaxBatches int
+	// Metrics records deleted rows and failed sweeps. Nil records nothing.
+	Metrics *metrics.Metrics
 	// Now is an injectable clock for tests. Defaults to time.Now.
 	Now    func() time.Time
 	Logger *slog.Logger
@@ -93,6 +97,7 @@ func (s *Sweeper) Run(ctx context.Context) {
 		switch {
 		case err != nil && ctx.Err() == nil:
 			s.o.Logger.Error("retention sweep failed", "err", err, "executions_deleted", r.Executions, "deliveries_deleted", r.Deliveries)
+			s.o.Metrics.BackgroundError("retention")
 		case err == nil:
 			s.o.Logger.Info("retention sweep", "executions_deleted", r.Executions, "deliveries_deleted", r.Deliveries,
 				"cutoff", s.cutoff(), "duration_ms", time.Since(start).Milliseconds())
@@ -104,13 +109,16 @@ func (s *Sweeper) cutoff() time.Time { return s.o.Now().UTC().Add(-s.o.Keep) }
 
 // Sweep deletes finished executions and deliveries older than the retention
 // period, batch by batch. It does nothing when retention is disabled.
-func (s *Sweeper) Sweep(ctx context.Context) (Result, error) {
-	var r Result
+func (s *Sweeper) Sweep(ctx context.Context) (r Result, err error) {
 	if s.o.Keep <= 0 {
 		return r, nil
 	}
+	// Each batch commits on its own, so count what was deleted even when a later batch fails.
+	defer func() {
+		s.o.Metrics.RetentionDeleted("executions", r.Executions)
+		s.o.Metrics.RetentionDeleted("webhook_deliveries", r.Deliveries)
+	}()
 	cutoff := s.cutoff()
-	var err error
 	// The conditions match the partial indexes from migration 00005.
 	r.Executions, err = s.deleteBatches(ctx, `DELETE FROM executions WHERE id IN (
 			SELECT id FROM executions

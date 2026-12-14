@@ -17,6 +17,7 @@ Every `/api/v1` request needs `Authorization: Bearer <token>`. The token is eith
 |---|---|
 | `GET /healthz` | Liveness. No auth. |
 | `GET /readyz` | Readiness, including the database. No auth. |
+| `GET /metrics` | Prometheus metrics. Needs `CLOCKWORK_METRICS_TOKEN` as the bearer token; 404 when it is not set. See [Monitoring](../guide/monitoring). |
 | `GET /api/v1/meta` | Server version, available runners, and who the caller is (`principal`). |
 | `GET /api/v1/tasks?limit=&cursor=&q=&enabled=&runner=&application_id=` | List tasks, newest first. |
 | `POST /api/v1/tasks` | Create a task. |

@@ -13,9 +13,11 @@ import (
 
 // Config is the fully validated runtime configuration.
 type Config struct {
-	HTTPAddr        string
-	DatabaseURL     string
-	AdminToken      string
+	HTTPAddr    string
+	DatabaseURL string
+	AdminToken  string
+	// MetricsToken lets a Prometheus scraper read /metrics. Empty disables /metrics.
+	MetricsToken    string
 	WebDir          string
 	LogLevel        slog.Level
 	LogFormat       string // "json" or "text"
@@ -59,11 +61,12 @@ func Load(getenv func(string) string) (Config, error) {
 
 	var errs []error
 	cfg := Config{
-		HTTPAddr:    get("CLOCKWORK_HTTP_ADDR", ":8080"),
-		DatabaseURL: get("CLOCKWORK_DATABASE_URL", ""),
-		AdminToken:  get("CLOCKWORK_ADMIN_TOKEN", ""),
-		WebDir:      get("CLOCKWORK_WEB_DIR", ""),
-		LogFormat:   strings.ToLower(get("CLOCKWORK_LOG_FORMAT", "json")),
+		HTTPAddr:     get("CLOCKWORK_HTTP_ADDR", ":8080"),
+		DatabaseURL:  get("CLOCKWORK_DATABASE_URL", ""),
+		AdminToken:   get("CLOCKWORK_ADMIN_TOKEN", ""),
+		MetricsToken: get("CLOCKWORK_METRICS_TOKEN", ""),
+		WebDir:       get("CLOCKWORK_WEB_DIR", ""),
+		LogFormat:    strings.ToLower(get("CLOCKWORK_LOG_FORMAT", "json")),
 	}
 
 	if cfg.DatabaseURL == "" {
@@ -73,6 +76,14 @@ func Load(getenv func(string) string) (Config, error) {
 		errs = append(errs, errors.New("CLOCKWORK_ADMIN_TOKEN is required (every API call must be authenticated)"))
 	} else if len(cfg.AdminToken) < 16 {
 		errs = append(errs, errors.New("CLOCKWORK_ADMIN_TOKEN must be at least 16 characters"))
+	}
+	if cfg.MetricsToken != "" {
+		if len(cfg.MetricsToken) < 16 {
+			errs = append(errs, errors.New("CLOCKWORK_METRICS_TOKEN must be at least 16 characters"))
+		} else if cfg.MetricsToken == cfg.AdminToken {
+			// The scraper's config is often less guarded than the admin token; reusing it would hand out admin access.
+			errs = append(errs, errors.New("CLOCKWORK_METRICS_TOKEN must differ from CLOCKWORK_ADMIN_TOKEN"))
+		}
 	}
 	if cfg.LogFormat != "json" && cfg.LogFormat != "text" {
 		errs = append(errs, fmt.Errorf("CLOCKWORK_LOG_FORMAT must be json or text, got %q", cfg.LogFormat))

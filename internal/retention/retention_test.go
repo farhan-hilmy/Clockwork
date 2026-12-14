@@ -13,6 +13,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/farhan-hilmy/clockwork/internal/metrics"
+	"github.com/farhan-hilmy/clockwork/internal/metrics/metricstest"
 	"github.com/farhan-hilmy/clockwork/internal/retention"
 	"github.com/farhan-hilmy/clockwork/internal/store"
 )
@@ -105,7 +107,8 @@ func quiet() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)
 // The M9 exit criterion: old finished history is deleted; recent or unfinished history is kept.
 func TestSweepDeletesOnlyOldFinishedHistory(t *testing.T) {
 	pool := seed(t)
-	s := retention.New(pool, retention.Options{Keep: 30 * day, BatchSize: 2, Now: func() time.Time { return now }, Logger: quiet()})
+	m := metrics.New(metrics.Options{})
+	s := retention.New(pool, retention.Options{Keep: 30 * day, BatchSize: 2, Metrics: m, Now: func() time.Time { return now }, Logger: quiet()})
 
 	r, err := s.Sweep(context.Background())
 	if err != nil {
@@ -124,6 +127,10 @@ func TestSweepDeletesOnlyOldFinishedHistory(t *testing.T) {
 	// A second sweep finds nothing more.
 	if r, err := s.Sweep(context.Background()); err != nil || r != (retention.Result{}) {
 		t.Fatalf("second sweep: %+v %v", r, err)
+	}
+	if e, d := metricstest.Value(t, m, "clockwork_retention_deleted_rows_total", "table", "executions"),
+		metricstest.Value(t, m, "clockwork_retention_deleted_rows_total", "table", "webhook_deliveries"); e != 5 || d != 2 {
+		t.Fatalf("retention metrics: %v executions, %v deliveries", e, d)
 	}
 }
 

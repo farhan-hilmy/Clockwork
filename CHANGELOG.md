@@ -4,6 +4,10 @@ All notable changes to Clockwork. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- Prometheus metrics at `/metrics`, enabled by setting `CLOCKWORK_METRICS_TOKEN`: runs finished, retried, skipped and recovered; queued and due runs and how long the oldest has waited; scheduler lag and misfires; webhook deliveries and backlog; retention deletions; background loop errors; API requests by route; database pool usage. See [Monitoring](https://farhan-hilmy.github.io/Clockwork/guide/monitoring) for the metric list, scrape config and example alerts.
+
 ## [0.1.2] - 2026-11-30
 
 ### Security

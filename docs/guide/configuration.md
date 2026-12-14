@@ -8,6 +8,7 @@ All configuration comes from environment variables. The server refuses to start 
 |---|---|---|
 | `CLOCKWORK_DATABASE_URL` | required | PostgreSQL connection URL. Compose sets this for you. |
 | `CLOCKWORK_ADMIN_TOKEN` | required | Bearer token for the UI and API, at least 16 characters. |
+| `CLOCKWORK_METRICS_TOKEN` | empty | Bearer token for [Prometheus metrics](./monitoring) at `/metrics`: at least 16 characters, different from the admin token. Empty disables `/metrics`. |
 | `CLOCKWORK_HTTP_ADDR` | `:8080` | Listen address. |
 | `CLOCKWORK_WEB_DIR` | empty | Directory with the built UI. Set in the Docker image. |
 | `CLOCKWORK_LOG_FORMAT` | `json` | `json` or `text`. |

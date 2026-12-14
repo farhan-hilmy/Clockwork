@@ -42,7 +42,7 @@ The most important boundary is **application vs. everything else**. An applicati
 
 Each property is something we believe holds and want tested. The tests that cover them are in the `security_test.go` files of each package.
 
-1. **Authentication.** Every `/api/v1` route except `GET /api/v1/openapi.json` needs the admin token or a valid, unrevoked key of an enabled application. `/healthz` and `/readyz` are public and reveal nothing beyond liveness.
+1. **Authentication.** Every `/api/v1` route except `GET /api/v1/openapi.json` needs the admin token or a valid, unrevoked key of an enabled application. `/healthz` and `/readyz` are public and reveal nothing beyond liveness. `/metrics` exists only when `CLOCKWORK_METRICS_TOKEN` is set, and then needs that token, which is refused everywhere else.
 2. **Isolation between applications.** An application cannot read, change, run or delete another application's tasks, executions, webhook endpoints or deliveries, or learn that they exist: they answer `404`. This includes list filters, cursors, idempotency keys and statistics.
 3. **No shell for applications.** An application can never own, create, trigger or reschedule a shell task, even one the admin created under it. The executor refuses to run one at run time as well.
 4. **Applications reach only public addresses.** Application tasks and webhook endpoints cannot connect to loopback, private, link-local, CGNAT, multicast or other non-public addresses, including IPv4-mapped, 6to4, Teredo and NAT64 forms. The check runs on the resolved address at connect time, so DNS names and rebinding should not get around it. Proxy environment variables are ignored. (The operator can switch this off with `CLOCKWORK_APP_HTTP_ALLOW_PRIVATE=true`, which is out of scope.)

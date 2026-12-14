@@ -25,6 +25,7 @@ services:
     environment:
       CLOCKWORK_DATABASE_URL: postgres://clockwork:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}@db:5432/clockwork?sslmode=disable
       CLOCKWORK_ADMIN_TOKEN: ${CLOCKWORK_ADMIN_TOKEN:?Set CLOCKWORK_ADMIN_TOKEN in .env (see .env.example)}
+      CLOCKWORK_METRICS_TOKEN: ${CLOCKWORK_METRICS_TOKEN:-}
       CLOCKWORK_ENABLE_SHELL: ${CLOCKWORK_ENABLE_SHELL:-false}
       CLOCKWORK_LOG_FORMAT: ${CLOCKWORK_LOG_FORMAT:-json}
       CLOCKWORK_LOG_LEVEL: ${CLOCKWORK_LOG_LEVEL:-info}

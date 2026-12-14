@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/farhan-hilmy/clockwork/internal/metrics"
 	"github.com/farhan-hilmy/clockwork/internal/runners"
 )
 
@@ -38,8 +39,10 @@ type DispatcherOptions struct {
 	// DefaultApplicationID is exempt from the application rule above.
 	DefaultApplicationID string
 	UserAgent            string
-	Now                  func() time.Time
-	Logger               *slog.Logger
+	// Metrics records delivery attempts and failed passes. Nil records nothing.
+	Metrics *metrics.Metrics
+	Now     func() time.Time
+	Logger  *slog.Logger
 }
 
 // Dispatcher sends due deliveries and records the outcome of each attempt.
@@ -95,6 +98,7 @@ func (d *Dispatcher) Run(ctx context.Context) {
 			batch, err := d.claim(ctx, free)
 			if err != nil && ctx.Err() == nil {
 				d.o.Logger.Error("webhook dispatch failed", "err", err)
+				d.o.Metrics.BackgroundError("dispatcher")
 			}
 			for _, c := range batch {
 				slots <- struct{}{}
@@ -176,7 +180,9 @@ func (d *Dispatcher) claim(ctx context.Context, n int) ([]claim, error) {
 const maxResponseExcerpt = 1024
 
 func (d *Dispatcher) deliver(ctx context.Context, c claim) {
+	start := time.Now()
 	code, excerpt, sendErr := d.send(ctx, c)
+	took := time.Since(start)
 
 	now := d.clock()
 	status, next := StatusDelivered, (*time.Time)(nil)
@@ -206,8 +212,14 @@ func (d *Dispatcher) deliver(ctx context.Context, c claim) {
 		c.id, c.attempt, status, next, codePtr, errText, excerpt, now)
 	if err != nil {
 		d.o.Logger.Error("record webhook delivery failed", "delivery_id", c.id, "err", err)
+		d.o.Metrics.BackgroundError("dispatcher")
 		return
 	}
+	outcome := status
+	if status == StatusPending {
+		outcome = "retrying"
+	}
+	d.o.Metrics.Delivery(outcome, took)
 	attrs := []any{"delivery_id", c.id, "endpoint_id", c.endpointID, "event", c.eventType, "attempt", c.attempt, "status", status}
 	if sendErr != nil {
 		d.o.Logger.Warn("webhook delivery failed", append(attrs, "err", sendErr, "next_attempt_at", next)...)

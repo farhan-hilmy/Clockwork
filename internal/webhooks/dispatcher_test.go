@@ -16,6 +16,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/farhan-hilmy/clockwork/internal/metrics"
+	"github.com/farhan-hilmy/clockwork/internal/metrics/metricstest"
 	"github.com/farhan-hilmy/clockwork/internal/store"
 	"github.com/farhan-hilmy/clockwork/internal/webhooks"
 )
@@ -175,7 +177,8 @@ func TestFailedDeliveriesAreRetriedAndTracked(t *testing.T) {
 	defer srv.Close()
 	ep := e.endpoint(t, "app_clockwork", srv.URL)
 	e.emit(t, "app_clockwork", webhooks.EventExecutionSucceeded)
-	disp := e.dispatcher(webhooks.DispatcherOptions{})
+	m := metrics.New(metrics.Options{})
+	disp := e.dispatcher(webhooks.DispatcherOptions{Metrics: m})
 
 	dispatch(t, disp) // attempt 1: 503
 	d := e.deliveries(t, ep.ID)[0]
@@ -197,6 +200,10 @@ func TestFailedDeliveriesAreRetriedAndTracked(t *testing.T) {
 	d = e.deliveries(t, ep.ID)[0]
 	if d.Status != webhooks.StatusDelivered || d.Attempts != 3 || *d.LastStatusCode != 200 || d.LastError != nil {
 		t.Fatalf("after recovery: %+v", d)
+	}
+	if r, ok := metricstest.Value(t, m, "clockwork_webhook_deliveries_total", "outcome", "retrying"),
+		metricstest.Value(t, m, "clockwork_webhook_deliveries_total", "outcome", "delivered"); r != 2 || ok != 1 {
+		t.Fatalf("delivery metrics: %v retrying, %v delivered", r, ok)
 	}
 }
 

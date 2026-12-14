@@ -7,6 +7,8 @@
 | `required variable CLOCKWORK_ADMIN_TOKEN is missing` | Set it in `.env` (see `.env.example`). |
 | `required variable POSTGRES_PASSWORD is missing a value` | Set it in `.env`. An existing database created before 2026-11-18 used `clockwork`: see [Upgrading](./upgrading#upgrading-past-the-2026-11-18-security-fixes). |
 | `configuration: CLOCKWORK_ADMIN_TOKEN must be at least 16 characters` | Use a longer token, such as `openssl rand -hex 32`. |
+| `CLOCKWORK_METRICS_TOKEN must differ from CLOCKWORK_ADMIN_TOKEN` | Give the scraper its own token, such as `openssl rand -hex 32`. |
+| `/metrics` returns 404 | `CLOCKWORK_METRICS_TOKEN` is not set. See [Monitoring](./monitoring). |
 | `/readyz` returns 503 | The database is unreachable. Check `docker compose logs db` and `CLOCKWORK_DATABASE_URL`. |
 | Port 8080 already in use | Set `CLOCKWORK_PORT` in `.env`. |
 

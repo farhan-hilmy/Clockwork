@@ -38,6 +38,7 @@ One Go binary and one PostgreSQL database. There is no Redis, message broker or 
 | `apps` | Application identity, API keys, ownership checks. | M5 |
 | `webhooks` | Endpoint registration, event outbox, signed delivery (dispatcher), retries, delivery log. | M6 |
 | `retention` | Hourly sweep deleting finished executions and webhook deliveries older than `CLOCKWORK_RETENTION`, in batches. | M9 |
+| `metrics` | Prometheus collectors. Components record events through an optional `*Metrics`; backlog gauges are read from the database at scrape time. | M11 |
 | `mcpserver` (+ `cmd/clockwork-mcp`) | MCP server over stdio for AI agents: a client of `/api/v1` with one application key, never part of the server process. | M8 |
 
 These boundaries are enforced by direction of imports: `httpapi` → `tasks`/`apps`/… → `store`. Domain packages never import `httpapi`, and runners never import the scheduler.
@@ -104,6 +105,7 @@ Tasks without a schedule have no place to set the policy and use `forbid`.
 ## 4. APIs
 
 - `/healthz` (liveness) and `/readyz` (database reachable).
+- `/metrics`: Prometheus metrics, only with `CLOCKWORK_METRICS_TOKEN` set and only to bearers of that token ([Monitoring](../guide/monitoring)).
 - `/api/v1/...`: one versioned JSON API, used both by the web UI (admin token) and by external applications (per-application API keys).
 - **Authentication** resolves every request to a principal: the admin, or one application. API keys are `cwk_` plus 256 random bits. They are looked up by SHA-256 hash, which is enough for keys of that entropy. A revoked key, or a key of a deleted application, answers 401. A key of a disabled application answers 403.
 - **Ownership** is enforced in the HTTP layer, the only place that knows the principal. An application's lists are filtered to its own `application_id`. Single resources owned by another application answer 404 rather than 403, so their existence does not leak. Creates are forced into the caller's application. The `/applications` endpoints are admin-only. The domain packages stay principal-agnostic.
@@ -162,3 +164,4 @@ After the MVP:
 | M9 Retention | `CLOCKWORK_RETENTION`: batched hourly deletion of finished history, partial indexes, shown in Settings | old finished runs and deliveries are deleted; recent and unfinished ones are kept; off deletes nothing |
 | Security pass | internal review of the whole codebase; fixes for every finding, application limits, CSP ([Security](../guide/security)) | every finding fixed with a test, or documented as an accepted risk; CI green |
 | M10 Documentation site | this site: VitePress from `docs/`, API reference generated from the OpenAPI document, deployed to GitHub Pages | CI builds the site and fails on dead links; `main` deploys it |
+| M11 Metrics | Prometheus `/metrics` behind `CLOCKWORK_METRICS_TOKEN`: run, scheduler, webhook, retention and API counters; queue, lag and backlog gauges read from the database ([Monitoring](../guide/monitoring)) | output parses as Prometheus text; tests show every metric moving; the token is enforced; CI green |

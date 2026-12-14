@@ -19,6 +19,7 @@ import (
 	"github.com/farhan-hilmy/clockwork/internal/executions"
 	"github.com/farhan-hilmy/clockwork/internal/executor"
 	"github.com/farhan-hilmy/clockwork/internal/httpapi"
+	"github.com/farhan-hilmy/clockwork/internal/metrics"
 	"github.com/farhan-hilmy/clockwork/internal/retention"
 	"github.com/farhan-hilmy/clockwork/internal/runners"
 	"github.com/farhan-hilmy/clockwork/internal/scheduler"
@@ -78,18 +79,26 @@ func run() error {
 		logger.Info("HTTP tasks may only reach public addresses (CLOCKWORK_HTTP_DENY_PRIVATE=true)")
 	}
 
+	// Metrics are always recorded (cheap); /metrics serves them only with CLOCKWORK_METRICS_TOKEN set.
+	m := metrics.New(metrics.Options{DB: pool, Version: version, Workers: cfg.Workers})
+	if cfg.MetricsToken != "" {
+		logger.Info("Prometheus metrics enabled at /metrics")
+	}
+
 	// The scheduler and executor stop with ctx (SIGTERM). Wait for both before the
 	// database pool closes: the scheduler's pass finishes or rolls back, and the
 	// executor records every in-flight run (interrupting them after the grace period).
 	sched := scheduler.New(pool, scheduler.Options{
 		Interval:     cfg.SchedulerInterval,
 		MisfireGrace: cfg.MisfireGrace,
+		Metrics:      m,
 		Logger:       logger,
 	})
 	exec := executor.New(pool, executor.Options{
 		Workers:       cfg.Workers,
 		ShutdownGrace: cfg.ShutdownTimeout,
 		Runners:       run,
+		Metrics:       m,
 		Logger:        logger,
 		// Applications' HTTP tasks may only reach public addresses unless the operator allows more.
 		AppsMayReachPrivate: cfg.AppHTTPAllowPrivate,
@@ -104,10 +113,11 @@ func run() error {
 		AppsMayReachPrivate:  cfg.AppHTTPAllowPrivate,
 		DefaultApplicationID: tasks.DefaultApplicationID,
 		UserAgent:            "Clockwork-Webhooks/" + version,
+		Metrics:              m,
 		Logger:               logger,
 	})
 	background.Go(func() { dispatcher.Run(ctx) })
-	sweeper := retention.New(pool, retention.Options{Keep: cfg.Retention, Logger: logger})
+	sweeper := retention.New(pool, retention.Options{Keep: cfg.Retention, Metrics: m, Logger: logger})
 	background.Go(func() { sweeper.Run(ctx) })
 	defer func() {
 		stop() // also covers returning on an HTTP server error
@@ -121,16 +131,18 @@ func run() error {
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: httpapi.NewRouter(httpapi.Deps{
-			Tasks:      taskSvc,
-			Executions: executions.NewService(executions.NewPostgresRepository(pool), nil),
-			Webhooks:   webhookSvc,
-			Retention:  cfg.Retention,
-			Apps:       apps.NewService(apps.NewPostgresRepository(pool), nil),
-			DB:         pool,
-			AdminToken: cfg.AdminToken,
-			WebDir:     cfg.WebDir,
-			Logger:     logger,
-			Version:    version,
+			Tasks:        taskSvc,
+			Executions:   executions.NewService(executions.NewPostgresRepository(pool), nil),
+			Webhooks:     webhookSvc,
+			Retention:    cfg.Retention,
+			Apps:         apps.NewService(apps.NewPostgresRepository(pool), nil),
+			DB:           pool,
+			AdminToken:   cfg.AdminToken,
+			WebDir:       cfg.WebDir,
+			Logger:       logger,
+			Version:      version,
+			Metrics:      m,
+			MetricsToken: cfg.MetricsToken,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,

@@ -17,6 +17,7 @@ import (
 
 	"github.com/farhan-hilmy/clockwork/internal/executions"
 	"github.com/farhan-hilmy/clockwork/internal/ids"
+	"github.com/farhan-hilmy/clockwork/internal/metrics"
 	"github.com/farhan-hilmy/clockwork/internal/schedule"
 )
 
@@ -28,6 +29,8 @@ type Options struct {
 	MisfireGrace time.Duration
 	// BatchSize caps the tasks locked per transaction. Defaults to 100.
 	BatchSize int
+	// Metrics records queued runs, misfires and failed passes. Nil records nothing.
+	Metrics *metrics.Metrics
 	// Now is an injectable clock for tests. Defaults to time.Now.
 	Now    func() time.Time
 	Logger *slog.Logger
@@ -39,13 +42,14 @@ type Scheduler struct {
 	interval time.Duration
 	grace    time.Duration
 	batch    int
+	metrics  *metrics.Metrics
 	now      func() time.Time
 	log      *slog.Logger
 }
 
 // New builds a Scheduler.
 func New(db *pgxpool.Pool, o Options) *Scheduler {
-	s := &Scheduler{db: db, interval: o.Interval, grace: o.MisfireGrace, batch: o.BatchSize, now: o.Now, log: o.Logger}
+	s := &Scheduler{db: db, interval: o.Interval, grace: o.MisfireGrace, batch: o.BatchSize, metrics: o.Metrics, now: o.Now, log: o.Logger}
 	if s.interval <= 0 {
 		s.interval = time.Second
 	}
@@ -73,6 +77,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 	for {
 		if _, err := s.Tick(ctx); err != nil && ctx.Err() == nil {
 			s.log.Error("scheduler pass failed", "err", err)
+			s.metrics.BackgroundError("scheduler")
 		}
 		select {
 		case <-ctx.Done():
@@ -104,18 +109,22 @@ func (s *Scheduler) Tick(ctx context.Context) (Result, error) {
 }
 
 type dueTask struct {
-	id, cron, timezone, misfire string
-	nextRun                     time.Time
+	id, appID, cron, timezone, misfire string
+	nextRun                            time.Time
 }
 
 func (s *Scheduler) tickBatch(ctx context.Context, now time.Time) (Result, error) {
-	var res Result
+	var (
+		res      Result
+		enqueued map[string]int // by application
+		misfires []string       // misfire policy of each misfired task
+	)
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		// SKIP LOCKED lets several instances share the work without blocking each other,
 		// and keeps a task being edited from stalling the whole pass.
 		// Tasks of a disabled application are left due; when it is re-enabled,
 		// their misfire policy decides what happens to the runs missed meanwhile.
-		rows, err := tx.Query(ctx, `SELECT t.id, coalesce(t.schedule_cron, ''), t.schedule_timezone, t.misfire_policy, t.next_run_at
+		rows, err := tx.Query(ctx, `SELECT t.id, t.application_id, coalesce(t.schedule_cron, ''), t.schedule_timezone, t.misfire_policy, t.next_run_at
 			FROM tasks t JOIN applications a ON a.id = t.application_id
 			WHERE t.enabled AND a.enabled AND t.next_run_at IS NOT NULL AND t.next_run_at <= $1
 			ORDER BY t.next_run_at
@@ -126,38 +135,52 @@ func (s *Scheduler) tickBatch(ctx context.Context, now time.Time) (Result, error
 		}
 		due, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (dueTask, error) {
 			var d dueTask
-			err := r.Scan(&d.id, &d.cron, &d.timezone, &d.misfire, &d.nextRun)
+			err := r.Scan(&d.id, &d.appID, &d.cron, &d.timezone, &d.misfire, &d.nextRun)
 			return d, err
 		})
 		if err != nil {
 			return fmt.Errorf("scan due tasks: %w", err)
 		}
 		res.Tasks = len(due)
+		enqueued, misfires = map[string]int{}, nil
 		for _, d := range due {
-			n, err := s.schedule(ctx, tx, d, now)
+			n, misfired, err := s.schedule(ctx, tx, d, now)
 			if err != nil {
 				return fmt.Errorf("task %s: %w", d.id, err)
 			}
 			res.Enqueued += n
+			enqueued[d.appID] += n
+			if misfired {
+				misfires = append(misfires, d.misfire)
+			}
 		}
 		return nil
 	})
+	if err == nil {
+		// Recorded only once committed: a rolled-back pass queued nothing.
+		for app, n := range enqueued {
+			s.metrics.RunsEnqueued(app, n)
+		}
+		for _, policy := range misfires {
+			s.metrics.Misfire(policy)
+		}
+	}
 	return res, err
 }
 
 // schedule enqueues the due occurrences of one locked task and advances next_run_at.
-func (s *Scheduler) schedule(ctx context.Context, tx pgx.Tx, d dueTask, now time.Time) (int, error) {
+// misfired reports whether the task was found later than the misfire grace.
+func (s *Scheduler) schedule(ctx context.Context, tx pgx.Tx, d dueTask, now time.Time) (enqueued int, misfired bool, err error) {
 	spec, err := schedule.Parse(d.cron, d.timezone)
 	if err != nil {
 		// Validation makes this unreachable for tasks written through the API. Clear
 		// next_run_at so a bad row is not retried on every pass.
 		s.log.Error("task has an invalid schedule; it will not be scheduled", "task_id", d.id, "err", err)
 		_, err = tx.Exec(ctx, `UPDATE tasks SET next_run_at = NULL WHERE id = $1`, d.id)
-		return 0, err
+		return 0, false, err
 	}
 
 	p := planDue(spec, d.nextRun, now, s.grace, d.misfire)
-	enqueued := 0
 	for _, at := range p.occurrences {
 		// ON CONFLICT: another scheduler (or a stale write of next_run_at) already
 		// materialised this occurrence. It must run once, so ours is dropped.
@@ -166,7 +189,7 @@ func (s *Scheduler) schedule(ctx context.Context, tx pgx.Tx, d dueTask, now time
 			ON CONFLICT DO NOTHING`,
 			ids.New("exe"), d.id, executions.TriggerScheduled, executions.StatusQueued, at, now)
 		if err != nil {
-			return enqueued, fmt.Errorf("insert execution: %w", err)
+			return enqueued, false, fmt.Errorf("insert execution: %w", err)
 		}
 		enqueued += int(tag.RowsAffected())
 	}
@@ -176,7 +199,7 @@ func (s *Scheduler) schedule(ctx context.Context, tx pgx.Tx, d dueTask, now time
 		next = &p.next
 	}
 	if _, err := tx.Exec(ctx, `UPDATE tasks SET next_run_at = $2 WHERE id = $1`, d.id, next); err != nil {
-		return enqueued, fmt.Errorf("advance next_run_at: %w", err)
+		return enqueued, false, fmt.Errorf("advance next_run_at: %w", err)
 	}
 
 	switch {
@@ -188,5 +211,5 @@ func (s *Scheduler) schedule(ctx context.Context, tx pgx.Tx, d dueTask, now time
 	if enqueued > 0 {
 		s.log.Debug("enqueued scheduled runs", "task_id", d.id, "count", enqueued, "next_run_at", next)
 	}
-	return enqueued, nil
+	return enqueued, p.catchUp || p.missed, nil
 }

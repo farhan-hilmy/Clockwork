@@ -36,6 +36,26 @@ func TestLoadRequiresDatabaseAndStrongToken(t *testing.T) {
 	}
 }
 
+func TestMetricsToken(t *testing.T) {
+	base := func(metrics string) map[string]string {
+		return map[string]string{"CLOCKWORK_DATABASE_URL": "postgres://x", "CLOCKWORK_ADMIN_TOKEN": "0123456789abcdef", "CLOCKWORK_METRICS_TOKEN": metrics}
+	}
+	if cfg, err := Load(env(base(""))); err != nil || cfg.MetricsToken != "" {
+		t.Fatalf("metrics are optional: %v %q", err, cfg.MetricsToken)
+	}
+	if cfg, err := Load(env(base("fedcba9876543210"))); err != nil || cfg.MetricsToken != "fedcba9876543210" {
+		t.Fatalf("valid metrics token: %v %q", err, cfg.MetricsToken)
+	}
+	for metrics, want := range map[string]string{
+		"short":            "at least 16",
+		"0123456789abcdef": "must differ from CLOCKWORK_ADMIN_TOKEN",
+	} {
+		if _, err := Load(env(base(metrics))); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("CLOCKWORK_METRICS_TOKEN=%q: error %v, want %q", metrics, err, want)
+		}
+	}
+}
+
 func TestLoadRejectsBadValues(t *testing.T) {
 	_, err := Load(env(map[string]string{
 		"CLOCKWORK_DATABASE_URL":       "postgres://x",
