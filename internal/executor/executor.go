@@ -60,8 +60,9 @@ type Options struct {
 	AppsMayReachPrivate bool
 	// AppMaxRunning caps how many executions of one application run at once;
 	// further ones wait in the queue while other applications' runs proceed.
-	// Zero means no limit. The default application is exempt. Concurrent claims
-	// can exceed the cap briefly, by at most the number of workers.
+	// Zero means no limit. The default application is exempt. The cap holds
+	// across instances: claims for one application are serialised by an
+	// advisory lock.
 	AppMaxRunning int
 	// AppMaxTimeout caps an application task's timeout at run time, including
 	// tasks saved before the limit existed. Zero means no cap.
@@ -88,6 +89,9 @@ type Pool struct {
 	metrics  *metrics.Metrics
 	now      func() time.Time
 	log      *slog.Logger
+	// renew extends a lease; renewLease, replaced in tests to simulate an
+	// instance that has lost the database.
+	renew func(ctx context.Context, id string, until time.Time) (bool, error)
 }
 
 // New builds a Pool.
@@ -116,6 +120,7 @@ func New(db *pgxpool.Pool, o Options) *Pool {
 	if p.log == nil {
 		p.log = slog.Default()
 	}
+	p.renew = p.renewLease
 	return p
 }
 
@@ -203,10 +208,16 @@ func (p *Pool) RunOnce(ctx context.Context) (bool, error) {
 // that would overlap an active run of a forbid-policy task are recorded as
 // skipped along the way.
 func (p *Pool) claim(ctx context.Context) (claimed, bool, error) {
+	full := []string{} // applications found at their running cap during this claim
 	for range 100 {
-		e, outcome, err := p.claimOne(ctx)
-		if err != nil || outcome != claimSkipped {
-			return e, outcome == claimRunning, err
+		e, outcome, err := p.claimOne(ctx, full)
+		switch {
+		case err != nil:
+			return claimed{}, false, err
+		case outcome == claimAppFull:
+			full = append(full, e.appID) // look past its queued runs
+		case outcome != claimSkipped:
+			return e, outcome == claimRunning, nil
 		}
 	}
 	return claimed{}, false, nil // many skips in a row: yield and poll again
@@ -218,9 +229,10 @@ const (
 	claimNone claimOutcome = iota
 	claimRunning
 	claimSkipped
+	claimAppFull // the application already runs AppMaxRunning executions; nothing changed
 )
 
-func (p *Pool) claimOne(ctx context.Context) (claimed, claimOutcome, error) {
+func (p *Pool) claimOne(ctx context.Context, skipApps []string) (claimed, claimOutcome, error) {
 	var (
 		e       claimed
 		outcome claimOutcome
@@ -236,11 +248,12 @@ func (p *Pool) claimOne(ctx context.Context) (claimed, claimOutcome, error) {
 				t.max_attempts, t.backoff_initial_seconds, t.backoff_max_seconds
 			FROM executions e JOIN tasks t ON t.id = e.task_id
 			WHERE e.status = 'queued' AND e.run_after <= $1
+			  AND NOT (e.application_id = ANY($4))
 			  AND (e.application_id = $2 OR $3 <= 0 OR (
 			      SELECT count(*) FROM executions r WHERE r.application_id = e.application_id AND r.status = 'running') < $3)
 			ORDER BY e.run_after, e.id
 			LIMIT 1
-			FOR UPDATE OF e SKIP LOCKED`, now, tasks.DefaultApplicationID, p.appMax,
+			FOR UPDATE OF e SKIP LOCKED`, now, tasks.DefaultApplicationID, p.appMax, skipApps,
 		).Scan(&e.id, &e.taskID, &e.appID, &e.trigger, &e.number, &e.scheduledFor,
 			&rtype, &e.config, &secs, &policy,
 			&e.retry.MaxAttempts, &e.retry.BackoffInitialSeconds, &e.retry.BackoffMaxSeconds)
@@ -254,6 +267,26 @@ func (p *Pool) claimOne(ctx context.Context) (claimed, claimOutcome, error) {
 		e.runnerType = tasks.RunnerType(rtype)
 		e.timeout = time.Duration(secs) * time.Second
 		e.startedAt = now
+
+		if p.appMax > 0 && e.appID != tasks.DefaultApplicationID {
+			// The count in the query above can be stale: another instance may be
+			// claiming for this application right now. Serialise claims per
+			// application and count again; a claim that committed meanwhile is
+			// visible to this new statement. Always taken before the task lock
+			// below, so the two cannot deadlock.
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('app:' || $1, 0))`, e.appID); err != nil {
+				return fmt.Errorf("lock application: %w", err)
+			}
+			var running int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM executions WHERE application_id = $1 AND status = 'running'`,
+				e.appID).Scan(&running); err != nil {
+				return fmt.Errorf("count running: %w", err)
+			}
+			if running >= p.appMax {
+				outcome = claimAppFull
+				return nil
+			}
+		}
 
 		if policy == tasks.ConcurrencyForbid {
 			// Serialise claims per task: a second claimer waits here until this
@@ -309,9 +342,15 @@ func (p *Pool) execute(ctx context.Context, e claimed) {
 	duration := time.Since(start)
 	stopHeartbeat()
 
-	if errors.Is(context.Cause(runCtx), errLeaseLost) {
-		// Recovery already interrupted this execution and owns what happens next.
-		p.log.Warn("lease lost while running; result discarded", "execution_id", e.id, "task_id", e.taskID)
+	if cause := context.Cause(runCtx); errors.Is(cause, errLeaseLost) {
+		// Recovery interrupted this execution, or will once the lease expires, and
+		// owns what happens next.
+		if errors.Is(cause, errFenced) {
+			p.log.Warn("run stopped because its lease could not be renewed; result discarded, lease recovery will retry it",
+				"execution_id", e.id, "task_id", e.taskID)
+		} else {
+			p.log.Warn("lease lost while running; result discarded", "execution_id", e.id, "task_id", e.taskID)
+		}
 		return
 	}
 
@@ -362,15 +401,34 @@ func (p *Pool) execute(ctx context.Context, e claimed) {
 	}
 }
 
-var errLeaseLost = errors.New("lease lost")
+var (
+	errLeaseLost = errors.New("lease lost")
+	// errFenced: this worker could not renew the lease, and stopped the run
+	// before the lease expired.
+	errFenced = fmt.Errorf("%w: not renewed in time", errLeaseLost)
+)
 
 // heartbeat renews the lease every lease/3 until stopped. If the execution is no
 // longer running (recovered by another instance after a stall), it cancels the
 // run with errLeaseLost so the work is not done twice.
+//
+// It also fences the run: if no renewal has succeeded for 5/6 of the lease (the
+// database is unreachable from this instance, say), it cancels the run with
+// errFenced. Once the lease expires another instance may recover the execution
+// and start its retry, and the two attempts must not overlap. The result is
+// then discarded: whichever instance recovers the expired lease records the
+// attempt as interrupted and applies the retry policy.
 func (p *Pool) heartbeat(ctx context.Context, id string, cancel context.CancelCauseFunc) (stop func()) {
+	fenceAfter := p.lease - p.lease/6
+	fence := time.AfterFunc(fenceAfter, func() {
+		p.log.Warn("lease could not be renewed; stopping the run before it expires so another instance can retry it",
+			"execution_id", id, "lease", p.lease)
+		cancel(errFenced)
+	})
 	done := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Go(func() {
+		defer fence.Stop()
 		t := time.NewTicker(p.lease / 3)
 		defer t.Stop()
 		for {
@@ -381,21 +439,29 @@ func (p *Pool) heartbeat(ctx context.Context, id string, cancel context.CancelCa
 				return
 			case <-t.C:
 			}
-			tag, err := p.db.Exec(ctx, `UPDATE executions SET lease_expires_at = $2 WHERE id = $1 AND status = 'running'`,
-				id, p.clock().Add(p.lease))
+			sent := time.Now() // the new expiry counts from about now, so the fence does too
+			ok, err := p.renew(ctx, id, p.clock().Add(p.lease))
 			if err != nil {
 				if ctx.Err() == nil {
 					p.log.Warn("lease renewal failed; will retry", "execution_id", id, "err", err)
 				}
 				continue
 			}
-			if tag.RowsAffected() == 0 {
+			if !ok {
 				cancel(errLeaseLost)
 				return
 			}
+			fence.Reset(fenceAfter - time.Since(sent))
 		}
 	})
 	return func() { close(done); wg.Wait() }
+}
+
+// renewLease extends a running execution's lease. It reports false when the
+// execution is no longer running.
+func (p *Pool) renewLease(ctx context.Context, id string, until time.Time) (bool, error) {
+	tag, err := p.db.Exec(ctx, `UPDATE executions SET lease_expires_at = $2 WHERE id = $1 AND status = 'running'`, id, until)
+	return tag.RowsAffected() > 0, err
 }
 
 func (p *Pool) run(ctx context.Context, e claimed) (out json.RawMessage, err error) {

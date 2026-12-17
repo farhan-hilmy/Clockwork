@@ -219,6 +219,10 @@ func TestDatabaseGauges(t *testing.T) {
 	if _, ok := value(f, "clockwork_db_pool_max_connections", nil); !ok {
 		t.Error("pool metrics missing")
 	}
+	// The test's process and database share a host, or nearly: no real skew.
+	if skew, ok := value(f, "clockwork_clock_skew_seconds", nil); !ok || skew > 1 || skew < -1 {
+		t.Errorf("clockwork_clock_skew_seconds = %v (present %v), want within 1 s", skew, ok)
+	}
 
 	// Nothing waiting: the age gauges read 0, not a stale value.
 	exec(`DELETE FROM executions WHERE status = 'queued'; DELETE FROM webhook_deliveries; UPDATE tasks SET next_run_at = NULL`)
@@ -231,7 +235,7 @@ func TestDatabaseGauges(t *testing.T) {
 	pool.Close()
 	f = scrape(t, m)
 	expect(t, f, "clockwork_database_up", nil, 0)
-	if f["clockwork_executions"] != nil || f["clockwork_scheduler_lag_seconds"] != nil {
+	if f["clockwork_executions"] != nil || f["clockwork_scheduler_lag_seconds"] != nil || f["clockwork_clock_skew_seconds"] != nil {
 		t.Error("backlog gauges served while the database is down")
 	}
 	if f["clockwork_build_info"] == nil {

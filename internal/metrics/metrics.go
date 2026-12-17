@@ -23,6 +23,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	"github.com/farhan-hilmy/clockwork/internal/store"
 )
 
 const ns = "clockwork"
@@ -256,6 +258,8 @@ var (
 		"Pending webhook deliveries to enabled endpoints that are due now.", nil, nil)
 	whOldest = prometheus.NewDesc(ns+"_oldest_due_webhook_delivery_age_seconds",
 		"How long the oldest due webhook delivery has been waiting; 0 when nothing is waiting.", nil, nil)
+	clockSkew = prometheus.NewDesc(ns+"_clock_skew_seconds",
+		"How far this instance's clock is ahead of the database's (negative when behind). Instances share leases, so keep every instance within 1 s of the database.", nil, nil)
 
 	poolAcquired = prometheus.NewDesc(ns+"_db_pool_connections",
 		"Database pool connections, by state (acquired, idle).", []string{"state"}, nil)
@@ -269,7 +273,7 @@ var (
 
 func (c *dbCollector) Describe(ch chan<- *prometheus.Desc) {
 	for _, d := range []*prometheus.Desc{dbUp, execCount, execDue, execOldest, schedLag, tasksCount,
-		whPending, whDue, whOldest, poolAcquired, poolMax, poolWaits, poolWait} {
+		whPending, whDue, whOldest, clockSkew, poolAcquired, poolMax, poolWaits, poolWait} {
 		ch <- d
 	}
 }
@@ -370,6 +374,11 @@ func (c *dbCollector) collectBacklog(ctx context.Context, ch chan<- prometheus.M
 		return err
 	}
 
+	skew, err := store.ClockSkew(ctx, c.db)
+	if err != nil {
+		return err
+	}
+
 	// Emit only after every query succeeded, so a scrape never mixes fresh and missing values.
 	for _, b := range bl {
 		ch <- prometheus.MustNewConstMetric(execCount, prometheus.GaugeValue, float64(b.queued), b.app, "queued")
@@ -384,5 +393,6 @@ func (c *dbCollector) collectBacklog(ctx context.Context, ch chan<- prometheus.M
 	ch <- prometheus.MustNewConstMetric(whPending, prometheus.GaugeValue, float64(pending))
 	ch <- prometheus.MustNewConstMetric(whDue, prometheus.GaugeValue, float64(due))
 	ch <- prometheus.MustNewConstMetric(whOldest, prometheus.GaugeValue, age(now, whSince))
+	ch <- prometheus.MustNewConstMetric(clockSkew, prometheus.GaugeValue, skew.Seconds())
 	return nil
 }

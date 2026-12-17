@@ -14,6 +14,8 @@ import (
 	"time"
 	_ "time/tzdata" // embed the IANA timezone database so schedules work in minimal containers
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/farhan-hilmy/clockwork/internal/apps"
 	"github.com/farhan-hilmy/clockwork/internal/config"
 	"github.com/farhan-hilmy/clockwork/internal/executions"
@@ -59,6 +61,7 @@ func run() error {
 		return err
 	}
 	logger.Info("database ready")
+	checkClock(ctx, pool, logger)
 
 	taskSvc := tasks.NewService(tasks.NewPostgresRepository(pool), tasks.Options{
 		AllowShell:    cfg.EnableShell,
@@ -172,6 +175,26 @@ func run() error {
 		return fmt.Errorf("graceful shutdown: %w", err)
 	}
 	return nil
+}
+
+// checkClock compares this host's clock with the database's. Several instances
+// share leases, written and checked with each instance's own clock, so a
+// skewed clock can let one instance recover another's live run. It only
+// warns: a single instance is unaffected, and refusing to start would turn
+// an NTP hiccup into an outage. clockwork_clock_skew_seconds keeps measuring.
+func checkClock(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) {
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	skew, err := store.ClockSkew(cctx, pool)
+	switch {
+	case err != nil:
+		logger.Warn("could not compare this host's clock with the database's", "err", err)
+	case skew > store.MaxClockSkew || skew < -store.MaxClockSkew:
+		logger.Warn("this host's clock differs from the database's by more than 1s; with several instances, sync every host with NTP",
+			"skew", skew.Round(time.Millisecond))
+	default:
+		logger.Info("clock checked against the database", "skew", skew.Round(time.Millisecond))
+	}
 }
 
 func newLogger(cfg config.Config) *slog.Logger {
