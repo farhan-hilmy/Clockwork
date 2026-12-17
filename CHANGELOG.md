@@ -4,6 +4,10 @@ All notable changes to Clockwork. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- [examples/entropy](https://github.com/farhan-hilmy/Clockwork/tree/main/examples/entropy): chaos experiments with Entropy for a Postgres outage, slow Postgres, Postgres dropping connections, and a webhook receiver outage, with a probe program that checks runs and webhook deliveries end to end.
+
 ## [0.2.0] - 2026-12-14
 
 ### Added

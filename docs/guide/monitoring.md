@@ -131,3 +131,7 @@ groups:
 ```
 
 `ClockworkRunsFailing` fires on any failed run that has no retries left. If some tasks fail routinely, raise the threshold or filter by `application`.
+
+## Testing failures on purpose
+
+To check that these alerts fire, and that Clockwork recovers by itself, break its dependencies on purpose. [examples/entropy](https://github.com/farhan-hilmy/Clockwork/tree/main/examples/entropy) has [Entropy](https://github.com/farhan-hilmy/Entropy) experiments for a Postgres outage, slow Postgres replies, Postgres dropping connections, and a webhook receiver outage. Each one states what must hold, for example that `/readyz` answers 503 within 3 s while Postgres is down.

@@ -1,0 +1,118 @@
+# Entropy config for Clockwork: break Postgres and a webhook receiver on
+# purpose and check that Clockwork copes. See README.md in this folder.
+#
+# Clockwork connects to both through Entropy's proxies:
+#   Clockwork -> 127.0.0.1:15432 (proxy) -> Postgres on 5432
+#   Clockwork -> 127.0.0.1:19100 (proxy) -> probe receiver on 9100
+
+environment:
+  name: local
+
+dependencies:
+  - name: postgres
+    kind: postgres
+    address: 127.0.0.1:15432   # CLOCKWORK_DATABASE_URL points here
+    upstream: auto:5432        # the real Postgres; auto = the Docker/Podman host
+  - name: receiver
+    kind: http
+    address: 127.0.0.1:19100   # the probe webhook's URL points here
+    upstream: 127.0.0.1:9100   # go run ./probe receiver
+
+services:
+  - name: clockwork
+    baseUrl: http://127.0.0.1:18090
+    healthCheck: /readyz       # 200 only when Clockwork can reach Postgres
+    uses: [postgres, receiver]
+    # The commands inherit Entropy's environment: start Entropy with
+    # CLOCKWORK_ADMIN_TOKEN set. They also get ENTROPY_BASE_URL (baseUrl above).
+    commands:
+      - name: run              # run a task end to end and wait for it to succeed
+        run: go run ./probe run
+      - name: webhook-send     # queue a test event to the probe webhook
+        run: go run ./probe webhook-send
+      - name: webhook-deliver  # send a test event and wait until it is delivered
+        run: go run ./probe webhook-deliver
+      - name: webhook-check    # exit 0 when no delivery is pending or failed
+        run: go run ./probe webhook-check
+
+experiments:
+  - name: postgres-outage-clockwork
+    description: "Postgres down for 30 s. Expected: /readyz answers 503 within 3 s, the process stays up, and runs succeed again by themselves once Postgres is back."
+    maxDurationSec: 180
+    faults:
+      - { dependency: postgres, type: outage, durationSec: 30 }
+    triggers:
+      - { name: ready-before, phase: baseline, service: clockwork, request: { method: GET, path: /readyz } }
+      - { name: run-before, phase: baseline, command: clockwork/run }
+      - { name: ready-during, phase: during, service: clockwork, request: { method: GET, path: /readyz }, repeat: 5, everySec: 5 }
+      - { name: alive-during, phase: during, service: clockwork, request: { method: GET, path: /healthz }, repeat: 5, everySec: 5 }
+      - { name: run-after, phase: after, command: clockwork/run, repeat: 4, everySec: 10 }
+    recoveryWindowSec: 45
+    assertions:
+      - { type: response, trigger: ready-before, expect: { status: 200 } }
+      - { type: response, trigger: run-before, expect: { exitCode: 0 } }
+      # A clean "not ready", quickly: load balancers act on it.
+      - { type: response, trigger: ready-during, expect: { status: 503, maxMs: 3000 } }
+      # The process doesn't crash or wedge while the database is gone.
+      - { type: response, trigger: alive-during, expect: { status: 200, maxMs: 1000 } }
+      # The pool reconnects and workers pick up runs, with no restart.
+      - { type: eventual, trigger: run-after, withinSec: 30, expect: { exitCode: 0 } }
+      - { type: recovery, service: clockwork, withinSec: 15 }
+
+  - name: postgres-latency-clockwork
+    description: "Every Postgres reply delayed by 5 s for 30 s. Expected: /readyz gives up after its 2 s timeout and answers 503 instead of hanging, the process stays up, and runs succeed once the delay is gone."
+    maxDurationSec: 180
+    faults:
+      - { dependency: postgres, type: latency, latencyMs: 5000, durationSec: 30 }
+    triggers:
+      - { name: ready-before, phase: baseline, service: clockwork, request: { method: GET, path: /readyz } }
+      - { name: ready-during, phase: during, service: clockwork, request: { method: GET, path: /readyz }, repeat: 5, everySec: 5 }
+      - { name: alive-during, phase: during, service: clockwork, request: { method: GET, path: /healthz }, repeat: 5, everySec: 5 }
+      - { name: run-after, phase: after, command: clockwork/run, repeat: 4, everySec: 10 }
+    recoveryWindowSec: 45
+    assertions:
+      - { type: response, trigger: ready-before, expect: { status: 200 } }
+      - { type: response, trigger: ready-during, expect: { status: 503, maxMs: 3000 } }
+      - { type: response, trigger: alive-during, expect: { status: 200, maxMs: 1000 } }
+      - { type: eventual, trigger: run-after, withinSec: 30, expect: { exitCode: 0 } }
+      - { type: recovery, service: clockwork, withinSec: 20 }
+
+  - name: postgres-flap-clockwork
+    description: "Postgres drops every 5 s for 40 s, cutting pooled connections. Expected: the process stays up throughout, and runs succeed afterwards without a restart."
+    maxDurationSec: 180
+    faults:
+      - { dependency: postgres, type: flap, downSec: 5, upSec: 5, durationSec: 40 }
+    triggers:
+      - { name: run-before, phase: baseline, command: clockwork/run }
+      - { name: alive-during, phase: during, service: clockwork, request: { method: GET, path: /healthz }, repeat: 8, everySec: 5 }
+      - { name: run-after, phase: after, command: clockwork/run, repeat: 4, everySec: 10 }
+    recoveryWindowSec: 45
+    assertions:
+      - { type: response, trigger: run-before, expect: { exitCode: 0 } }
+      - { type: response, trigger: alive-during, expect: { status: 200, maxMs: 1000 } }
+      - { type: eventual, trigger: run-after, withinSec: 30, expect: { exitCode: 0 } }
+      - { type: recovery, service: clockwork, withinSec: 15 }
+
+  - name: receiver-outage-clockwork
+    description: "The webhook receiver refuses connections for 30 s. Expected: a test event sent meanwhile is kept and retried (after 10 s, then 30 s), and is delivered once the receiver is back. Nothing is lost."
+    maxDurationSec: 180
+    faults:
+      - { dependency: receiver, type: outage, durationSec: 30 }
+    triggers:
+      - { name: delivered-before, phase: baseline, command: clockwork/webhook-deliver }
+      - { name: send-during, phase: during, command: clockwork/webhook-send }
+      - { name: check-during, phase: during, command: clockwork/webhook-check, repeat: 2, everySec: 12 }
+      - { name: delivered-after, phase: after, command: clockwork/webhook-check, repeat: 7, everySec: 10 }
+    recoveryWindowSec: 75
+    assertions:
+      # The receiver works before the fault: a test event is delivered.
+      - { type: response, trigger: delivered-before, expect: { exitCode: 0 } }
+      - { type: response, trigger: send-during, expect: { exitCode: 0 } }
+      # The failed attempt is kept for a retry, not dropped.
+      - { type: count, trigger: check-during, atLeast: 1, expect: { outputContains: "still retrying" } }
+      # The retry 40 s after sending lands after the outage and succeeds.
+      - { type: eventual, trigger: delivered-after, withinSec: 70, expect: { exitCode: 0 } }
+    # Entropy's preflight times a trigger with and without latency on the
+    # receiver's proxy. webhook-send returns before the delivery happens, so
+    # it uses webhook-deliver, which waits for it.
+    verifyWith: { clockwork: delivered-before }
