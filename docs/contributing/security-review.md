@@ -1,6 +1,6 @@
 # Security review brief
 
-This page is for an external security reviewer. It describes what Clockwork is, who it trusts, what it claims to guarantee, where to look, and how to set up a test instance. Version under review: [v0.2.0](https://github.com/farhan-hilmy/Clockwork/releases/tag/v0.2.0).
+This page is for an external security reviewer. It describes what Clockwork is, who it trusts, what it claims to guarantee, where to look, and how to set up a test instance. Version under review: [v0.3.0](https://github.com/farhan-hilmy/Clockwork/releases/tag/v0.3.0).
 
 ## What we are asking for
 
@@ -104,7 +104,7 @@ Requires Docker with Compose v2, `curl` and `jq`.
 
 ```sh
 git clone https://github.com/farhan-hilmy/Clockwork.git && cd Clockwork
-git checkout v0.2.0
+git checkout v0.3.0
 cp .env.example .env
 # In .env: set CLOCKWORK_ADMIN_TOKEN and POSTGRES_PASSWORD (openssl rand -hex 32).
 # Optional, to test the shell boundary: CLOCKWORK_ENABLE_SHELL=true

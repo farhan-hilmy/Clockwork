@@ -4,6 +4,8 @@ All notable changes to Clockwork. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-17
+
 ### Added
 
 - Running several instances against one database is now supported and documented: see [Running several instances](https://farhan-hilmy.github.io/Clockwork/guide/several-instances). There is no leader; if one instance dies or loses the database, the others keep scheduling and running tasks and retry its runs.
@@ -17,6 +19,11 @@ All notable changes to Clockwork. The format follows [Keep a Changelog](https://
 ### Fixed
 
 - `CLOCKWORK_APP_MAX_RUNNING` could be exceeded when several instances claimed runs of one application at the same moment. Claims for a capped application are now serialised with an advisory lock.
+
+### Upgrading
+
+- No database migrations and no new settings, so 0.2.0 and 0.3.0 instances can run side by side during a rolling upgrade.
+- One behaviour change, even with a single instance: a run whose instance loses the database for more than 25 seconds is now stopped and retried by lease recovery, instead of carrying on while its lease expires. If a database outage outlasts a task's attempts, that run ends `interrupted`.
 
 ## [0.2.0] - 2026-12-14
 
@@ -82,7 +89,8 @@ The first release.
 
 Nothing to do for a fresh install. If you ran Clockwork from source before 2026-11-18, read [Upgrading past the 2026-11-18 security fixes](https://farhan-hilmy.github.io/Clockwork/guide/upgrading#upgrading-past-the-2026-11-18-security-fixes).
 
-[Unreleased]: https://github.com/farhan-hilmy/Clockwork/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/farhan-hilmy/Clockwork/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/farhan-hilmy/Clockwork/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/farhan-hilmy/Clockwork/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/farhan-hilmy/Clockwork/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/farhan-hilmy/Clockwork/compare/v0.1.0...v0.1.1
