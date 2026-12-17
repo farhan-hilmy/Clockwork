@@ -43,6 +43,6 @@ These keep one [application](./applications) from exhausting the server. The ope
 | `CLOCKWORK_APP_MAX_TASKS` | `500` | Most tasks one application may own. |
 | `CLOCKWORK_APP_MAX_WEBHOOKS` | `20` | Most webhook endpoints one application may register. |
 | `CLOCKWORK_APP_MAX_TIMEOUT` | `5m` | Longest timeout an application task may have (1s to 24h). Also applied at run time to tasks saved earlier. |
-| `CLOCKWORK_APP_MAX_RUNNING` | `2` | Most executions of one application running at once; the rest wait while other applications' runs proceed. Several instances claiming at the same moment can briefly exceed it. |
+| `CLOCKWORK_APP_MAX_RUNNING` | `2` | Most executions of one application running at once; the rest wait while other applications' runs proceed. The limit is for the whole deployment, not per instance: [several instances](./several-instances) share it. |
 
 Requests over a limit answer `409` with the error code `limit_reached`.

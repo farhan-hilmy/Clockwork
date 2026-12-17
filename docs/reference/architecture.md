@@ -90,6 +90,7 @@ Tasks without a schedule have no place to set the policy and use `forbid`.
 - A claimed execution holds a 30-second lease (`lease_expires_at`). Its worker renews it every 10 seconds while the runner works, however long the task's timeout.
 - At startup and every 15 seconds, each instance sweeps `running` executions whose lease has expired (`FOR UPDATE SKIP LOCKED`, so instances do not collide). It marks them `interrupted` with `error.kind = "interrupted"` and applies the retry policy, as for a retryable failure.
 - A worker that stalls past its lease and then wakes up finds, at its next renewal, that the row is no longer `running`. It cancels its run and discards the result, so the work is not finished twice by two owners.
+- A worker that cannot renew at all (its instance lost the database) fences itself: when no renewal has succeeded for 25 seconds, 5/6 of the lease, it cancels the run and discards the result. The lease then expires and another instance recovers the execution and starts the retry, after the old attempt has stopped. This relies on the instances' clocks agreeing within a few seconds; each instance logs its skew against the database at startup and exports it as `clockwork_clock_skew_seconds`.
 - Recovery cannot undo side effects the interrupted attempt already caused. This is the at-least-once case described above.
 
 **Graceful shutdown.** On SIGTERM: the scheduler stops, the executor stops claiming, and in-flight runs may continue for `CLOCKWORK_SHUTDOWN_TIMEOUT`. Runs still going are then canceled (killing shell process groups), recorded as `interrupted`, and retried if attempts remain. The database pool closes only after every run is recorded. If the process is killed before that, the leases expire and another instance, or the next start, recovers the runs.
@@ -133,16 +134,15 @@ Clockwork has not had a security review. Do not expose it to the internet withou
 
 ## 6. Built now vs. extension points
 
-**Built in the MVP:** HTTP and shell runners; a single-instance scheduler on a claim-safe schema; per-app API keys; webhooks.
+**Built in the MVP:** HTTP and shell runners; a scheduler on a claim-safe schema; per-app API keys; webhooks. Since M12, several instances can share one database with no leader: every loop claims its work with `SKIP LOCKED` or an advisory lock ([Running several instances](../guide/several-instances)).
 
 **Extension points only:**
 - the `Runner` interface (custom runners)
-- the claimer interface (distributed scheduling)
 - `run_all` misfire replay
 - workflow chaining
 - a plugin marketplace
 
-Integrations for repository sync, social scheduling and Entropy are separate applications built on `/api/v1`. None of them live in this repository.
+Integrations for repository sync and social scheduling are separate applications built on `/api/v1`, and don't live in this repository. [examples/entropy](https://github.com/farhan-hilmy/Clockwork/tree/main/examples/entropy) holds chaos experiments run with Entropy, a separate tool.
 
 ## 7. Milestones
 
@@ -165,3 +165,4 @@ After the MVP:
 | Security pass | internal review of the whole codebase; fixes for every finding, application limits, CSP ([Security](../guide/security)) | every finding fixed with a test, or documented as an accepted risk; CI green |
 | M10 Documentation site | this site: VitePress from `docs/`, API reference generated from the OpenAPI document, deployed to GitHub Pages | CI builds the site and fails on dead links; `main` deploys it |
 | M11 Metrics | Prometheus `/metrics` behind `CLOCKWORK_METRICS_TOKEN`: run, scheduler, webhook, retention and API counters; queue, lag and backlog gauges read from the database ([Monitoring](../guide/monitoring)) | output parses as Prometheus text; tests show every metric moving; the token is enforced; CI green |
+| M12 Several instances | per-application running cap held across instances (advisory lock), lease fencing when renewals fail, clock skew check and metric, [operator guide](../guide/several-instances) | Postgres tests with several schedulers and pools; the cap test and the fencing test fail without their fix; a live test with two instances, one cut from the database, shows no overlapping attempts; CI green |

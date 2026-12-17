@@ -6,7 +6,17 @@ All notable changes to Clockwork. The format follows [Keep a Changelog](https://
 
 ### Added
 
+- Running several instances against one database is now supported and documented: see [Running several instances](https://farhan-hilmy.github.io/Clockwork/guide/several-instances). There is no leader; if one instance dies or loses the database, the others keep scheduling and running tasks and retry its runs.
+- `clockwork_clock_skew_seconds`, and a startup log line comparing the host's clock with the database's. It is a warning above 1 s, since instances share leases.
 - [examples/entropy](https://github.com/farhan-hilmy/Clockwork/tree/main/examples/entropy): chaos experiments with Entropy for a Postgres outage, slow Postgres, Postgres dropping connections, and a webhook receiver outage, with a probe program that checks runs and webhook deliveries end to end.
+
+### Changed
+
+- A worker that cannot renew its lease (its instance lost the database) now stops the run 25 seconds after the last renewal, before the lease expires, and leaves the attempt to lease recovery. Before, it kept running, and once the lease expired another instance could start the retry while the first attempt was still going.
+
+### Fixed
+
+- `CLOCKWORK_APP_MAX_RUNNING` could be exceeded when several instances claimed runs of one application at the same moment. Claims for a capped application are now serialised with an advisory lock.
 
 ## [0.2.0] - 2026-12-14
 

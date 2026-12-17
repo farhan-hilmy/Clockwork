@@ -46,6 +46,7 @@ export default defineConfig({
       {
         text: 'Operating',
         items: [
+          { text: 'Running several instances', link: '/guide/several-instances' },
           { text: 'Monitoring', link: '/guide/monitoring' },
           { text: 'Security', link: '/guide/security' },
           { text: 'Troubleshooting', link: '/guide/troubleshooting' },

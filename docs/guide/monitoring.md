@@ -78,6 +78,7 @@ Runs of an application that is at `CLOCKWORK_APP_MAX_RUNNING` wait on purpose, b
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
 | `clockwork_database_up` | gauge | | 1 if this scrape could query the database. At 0, the DB gauges above are missing from the scrape. |
+| `clockwork_clock_skew_seconds` | gauge | | How far this instance's clock is ahead of the database's (negative when behind). Per instance: don't aggregate it. Keep it within 1 s when you [run several instances](./several-instances#keep-clocks-in-sync). |
 | `clockwork_background_errors_total` | counter | `loop` | Failed passes of `scheduler`, `executor`, `recovery`, `dispatcher` or `retention`. Any increase deserves a look at the logs. |
 | `clockwork_retention_deleted_rows_total` | counter | `table` | Rows the [retention](./configuration#execution) sweep deleted. |
 | `clockwork_http_requests_total` | counter | `method`, `route`, `code` | API requests. `route` is the route pattern, such as `/api/v1/tasks/{id}`, never the raw path. |
@@ -101,9 +102,14 @@ groups:
         expr: up{job="clockwork"} == 0
         for: 2m
 
+      # Per instance: with several instances, the others keep working, but this one is out.
       - alert: ClockworkDatabaseUnreachable
-        expr: max(clockwork_database_up) == 0
+        expr: clockwork_database_up == 0
         for: 2m
+
+      - alert: ClockworkClockSkew
+        expr: abs(clockwork_clock_skew_seconds) > 1
+        for: 10m
 
       # Runs are due but nothing picks them up: workers stuck, saturated, or the executor failing.
       - alert: ClockworkRunsNotStarting

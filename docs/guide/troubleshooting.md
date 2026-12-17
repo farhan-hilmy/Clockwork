@@ -31,7 +31,8 @@
 | `409 limit_reached` | The application hit one of the [application limits](./configuration#application-limits). |
 | Runs stay `queued` | Check the logs for `executor started` and for claim errors, and that the task's `run_after` has passed. An application's runs also wait while it already has `CLOCKWORK_APP_MAX_RUNNING` runs going. |
 | Many runs are `skipped` | Runs of that task last longer than its schedule interval, and its `concurrency_policy` is `forbid`. Lengthen the interval, shorten the run, or set `allow`. |
-| A run shows `interrupted` with "lease expired" | The instance running it crashed, was killed, or stalled for over 30 seconds. It is retried if attempts remain. |
+| A run shows `interrupted` with "lease expired" | The instance running it crashed, was killed, stalled for over 30 seconds, or lost the database for over 25 seconds (it then stops its runs itself; its log says "lease could not be renewed"). It is retried if attempts remain. |
+| Warning "clock differs from the database's by more than 1s" | This host's clock is off. With several instances, sync every host with NTP; see [Running several instances](./several-instances#keep-clocks-in-sync). `clockwork_clock_skew_seconds` shows the current value. |
 
 ## Webhooks
 
