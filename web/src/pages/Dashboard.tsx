@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { api, type Application, type Execution, type ExecutionStats, type Task } from "../api";
+import { api, type Application, type Execution, type ExecutionStats, type Monitor, type Task } from "../api";
 import { useAsync } from "../hooks";
 import { formatDateTime, formatDuration, relativeTime } from "../format";
 import { Button, Card, EmptyState, ErrorState, PageHeader, Spinner } from "../ui";
@@ -10,16 +10,18 @@ interface DashboardData {
   apps: Application[];
   stats: ExecutionStats;
   failures: Execution[];
+  monitors: Monitor[];
 }
 
 async function load(): Promise<DashboardData> {
-  const [page, apps, stats, failed] = await Promise.all([
+  const [page, apps, stats, failed, monitors] = await Promise.all([
     api.listTasks({ limit: 200 }),
     api.applications(),
     api.stats("24h"),
     api.listExecutions({ status: "failed", limit: 5 }),
+    api.listMonitors(),
   ]);
-  return { tasks: page.tasks, truncated: !!page.next_cursor, apps, stats: stats.executions, failures: failed.executions };
+  return { tasks: page.tasks, truncated: !!page.next_cursor, apps, stats: stats.executions, failures: failed.executions, monitors };
 }
 
 function Stat({ label, value, meta }: { label: string; value: string | number; meta: string }) {
@@ -54,7 +56,8 @@ export function Dashboard() {
 }
 
 function Body({ data }: { data: DashboardData }) {
-  const { tasks, apps, truncated, stats, failures } = data;
+  const { tasks, apps, truncated, stats, failures, monitors } = data;
+  const alerting = monitors.filter((m) => m.enabled && (m.state === "late" || m.state === "failed"));
   const failed24h = stats.by_status.failed ?? 0;
   const enabled = tasks.filter((t) => t.enabled);
   const scheduled = enabled.filter((t) => t.schedule);
@@ -79,7 +82,13 @@ function Body({ data }: { data: DashboardData }) {
         </Link>
         <Stat label="Typical duration" value={formatDuration(stats.avg_duration_ms)} meta={`p95 ${formatDuration(stats.p95_duration_ms)}`} />
         <Stat label="Tasks" value={`${tasks.length}${plus}`} meta={`${scheduled.length} scheduled · ${paused.length} paused`} />
-        <Stat label="Applications" value={apps.length} meta={`${apps.filter((a) => a.task_count > 0).length} with tasks`} />
+        <Link to="/monitors" className="contents">
+          <Stat
+            label="Monitors"
+            value={monitors.length}
+            meta={alerting.length === 0 ? (monitors.length === 0 ? "none yet →" : "all on time") : ` late or failed →`}
+          />
+        </Link>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[1fr_360px]">

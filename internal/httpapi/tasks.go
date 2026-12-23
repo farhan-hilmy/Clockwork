@@ -176,6 +176,6 @@ func (h *taskHandlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func (h *taskHandlers) internal(w http.ResponseWriter, r *http.Request, err error) {
-	h.log.Error("request failed", "err", err, "path", r.URL.Path, "request_id", middleware.GetReqID(r.Context()))
+	h.log.Error("request failed", "err", err, "path", logPath(r.URL.Path), "request_id", middleware.GetReqID(r.Context()))
 	writeError(w, http.StatusInternalServerError, "internal", "internal server error", nil)
 }

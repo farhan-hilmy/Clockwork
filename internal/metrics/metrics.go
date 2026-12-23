@@ -63,6 +63,8 @@ type Metrics struct {
 	retentionDeleted *prometheus.CounterVec
 	loopErrors       *prometheus.CounterVec
 
+	checkIns *prometheus.CounterVec
+
 	httpRequests *prometheus.CounterVec
 	httpDuration *prometheus.HistogramVec
 }
@@ -110,10 +112,13 @@ func New(o Options) *Metrics {
 		Help: "How long webhook delivery attempts took.", Buckets: []float64{0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30}})
 
 	m.retentionDeleted = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "retention_deleted_rows_total",
-		Help: "Rows the retention sweep deleted, by table (executions, webhook_deliveries)."}, []string{"table"})
+		Help: "Rows the retention sweep deleted, by table (executions, webhook_deliveries, check_ins)."}, []string{"table"})
 	m.loopErrors = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "background_errors_total",
-		Help: "Failed passes of a background loop (scheduler, executor, recovery, dispatcher, retention). Any increase deserves a look at the logs."},
+		Help: "Failed passes of a background loop (scheduler, executor, recovery, dispatcher, retention, monitors). Any increase deserves a look at the logs."},
 		[]string{"loop"})
+
+	m.checkIns = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "check_ins_total",
+		Help: "Check-ins this instance accepted from monitored jobs, by kind (start, success, fail)."}, []string{"kind"})
 
 	m.httpRequests = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "http_requests_total",
 		Help: "API requests served, by method, route pattern and status code."}, []string{"method", "route", "code"})
@@ -125,7 +130,7 @@ func New(o Options) *Metrics {
 	build.WithLabelValues(o.Version, runtime.Version()).Set(1)
 
 	for _, c := range []prometheus.Collector{m.execFinished, m.execDuration, m.execSkipped, m.busy, workers, m.leasesExpired,
-		m.enqueued, m.misfires, m.deliveries, m.deliveryDuration, m.retentionDeleted, m.loopErrors,
+		m.enqueued, m.misfires, m.deliveries, m.deliveryDuration, m.retentionDeleted, m.loopErrors, m.checkIns,
 		m.httpRequests, m.httpDuration, build,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{})} {
 		f(c)
@@ -219,6 +224,14 @@ func (m *Metrics) BackgroundError(loop string) {
 	m.loopErrors.WithLabelValues(loop).Inc()
 }
 
+// CheckIn records an accepted check-in.
+func (m *Metrics) CheckIn(kind string) {
+	if m == nil {
+		return
+	}
+	m.checkIns.WithLabelValues(kind).Inc()
+}
+
 // HTTPRequest records a served API request. route is the matched route
 // pattern, never the raw path, so IDs do not become label values.
 func (m *Metrics) HTTPRequest(method, route string, code int, d time.Duration) {
@@ -258,6 +271,9 @@ var (
 		"Pending webhook deliveries to enabled endpoints that are due now.", nil, nil)
 	whOldest = prometheus.NewDesc(ns+"_oldest_due_webhook_delivery_age_seconds",
 		"How long the oldest due webhook delivery has been waiting; 0 when nothing is waiting.", nil, nil)
+	monitorsCount = prometheus.NewDesc(ns+"_monitors",
+		"Monitors of jobs that run elsewhere, by application and state (new, up, running, late, failed, paused). Alert on late or failed.",
+		[]string{"application", "state"}, nil)
 	clockSkew = prometheus.NewDesc(ns+"_clock_skew_seconds",
 		"How far this instance's clock is ahead of the database's (negative when behind). Instances share leases, so keep every instance within 1 s of the database.", nil, nil)
 
@@ -273,7 +289,7 @@ var (
 
 func (c *dbCollector) Describe(ch chan<- *prometheus.Desc) {
 	for _, d := range []*prometheus.Desc{dbUp, execCount, execDue, execOldest, schedLag, tasksCount,
-		whPending, whDue, whOldest, clockSkew, poolAcquired, poolMax, poolWaits, poolWait} {
+		whPending, whDue, whOldest, monitorsCount, clockSkew, poolAcquired, poolMax, poolWaits, poolWait} {
 		ch <- d
 	}
 }
@@ -374,6 +390,28 @@ func (c *dbCollector) collectBacklog(ctx context.Context, ch chan<- prometheus.M
 		return err
 	}
 
+	mrows, err := c.db.Query(ctx, `SELECT application_id, CASE WHEN enabled THEN state ELSE 'paused' END, count(*)
+		FROM monitors GROUP BY 1, 2`)
+	if err != nil {
+		return err
+	}
+	type mcount struct {
+		app, state string
+		n          int64
+	}
+	var mc []mcount
+	for mrows.Next() {
+		var x mcount
+		if err := mrows.Scan(&x.app, &x.state, &x.n); err != nil {
+			mrows.Close()
+			return err
+		}
+		mc = append(mc, x)
+	}
+	if err := mrows.Err(); err != nil {
+		return err
+	}
+
 	skew, err := store.ClockSkew(ctx, c.db)
 	if err != nil {
 		return err
@@ -393,6 +431,9 @@ func (c *dbCollector) collectBacklog(ctx context.Context, ch chan<- prometheus.M
 	ch <- prometheus.MustNewConstMetric(whPending, prometheus.GaugeValue, float64(pending))
 	ch <- prometheus.MustNewConstMetric(whDue, prometheus.GaugeValue, float64(due))
 	ch <- prometheus.MustNewConstMetric(whOldest, prometheus.GaugeValue, age(now, whSince))
+	for _, x := range mc {
+		ch <- prometheus.MustNewConstMetric(monitorsCount, prometheus.GaugeValue, float64(x.n), x.app, x.state)
+	}
 	ch <- prometheus.MustNewConstMetric(clockSkew, prometheus.GaugeValue, skew.Seconds())
 	return nil
 }

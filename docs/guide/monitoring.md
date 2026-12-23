@@ -73,13 +73,20 @@ Runs of an application that is at `CLOCKWORK_APP_MAX_RUNNING` wait on purpose, b
 | `clockwork_webhook_deliveries_total` | counter | `outcome` | Delivery attempts: `delivered`, `retrying` or `failed` (gave up). |
 | `clockwork_webhook_delivery_duration_seconds` | histogram | | How long attempts took. |
 
+### Monitors
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `clockwork_monitors` | gauge (DB) | `application`, `state` | [Monitors](./check-ins) by state: `new`, `up`, `running`, `late`, `failed`, or `paused` for disabled ones. |
+| `clockwork_check_ins_total` | counter | `kind` | Check-ins accepted: `start`, `success` or `fail`. |
+
 ### Server
 
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
 | `clockwork_database_up` | gauge | | 1 if this scrape could query the database. At 0, the DB gauges above are missing from the scrape. |
 | `clockwork_clock_skew_seconds` | gauge | | How far this instance's clock is ahead of the database's (negative when behind). Per instance: don't aggregate it. Keep it within 1 s when you [run several instances](./several-instances#keep-clocks-in-sync). |
-| `clockwork_background_errors_total` | counter | `loop` | Failed passes of `scheduler`, `executor`, `recovery`, `dispatcher` or `retention`. Any increase deserves a look at the logs. |
+| `clockwork_background_errors_total` | counter | `loop` | Failed passes of `scheduler`, `executor`, `recovery`, `dispatcher`, `retention` or `monitors`. Any increase deserves a look at the logs. |
 | `clockwork_retention_deleted_rows_total` | counter | `table` | Rows the [retention](./configuration#execution) sweep deleted. |
 | `clockwork_http_requests_total` | counter | `method`, `route`, `code` | API requests. `route` is the route pattern, such as `/api/v1/tasks/{id}`, never the raw path. |
 | `clockwork_http_request_duration_seconds` | histogram | `method`, `route` | API request durations. |
@@ -127,6 +134,10 @@ groups:
 
       - alert: ClockworkRunsFailing
         expr: sum by (application) (increase(clockwork_executions_finished_total{status="failed"}[15m])) > 0
+
+      # A job that runs elsewhere missed a check-in or reported a failure.
+      - alert: ClockworkMonitorAlerting
+        expr: max by (application, state) (clockwork_monitors{state=~"late|failed"}) > 0
 
       - alert: ClockworkBackgroundErrors
         expr: sum by (loop) (increase(clockwork_background_errors_total[10m])) > 0

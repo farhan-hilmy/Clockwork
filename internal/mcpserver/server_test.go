@@ -148,11 +148,11 @@ func TestToolsAndAnnotations(t *testing.T) {
 		byName[tool.Name] = tool
 	}
 	slices.Sort(names)
-	want := []string{"create_task", "get_run", "get_stats", "get_task", "list_runs", "list_tasks", "run_task", "set_task_enabled", "update_task"}
+	want := []string{"check_in", "create_monitor", "create_task", "get_monitor", "get_run", "get_stats", "get_task", "list_monitors", "list_runs", "list_tasks", "run_task", "set_task_enabled", "update_task"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("tools %v, want %v", names, want)
 	}
-	for _, n := range []string{"list_tasks", "get_task", "list_runs", "get_run", "get_stats"} {
+	for _, n := range []string{"list_tasks", "get_task", "list_runs", "get_run", "get_stats", "list_monitors", "get_monitor"} {
 		if a := byName[n].Annotations; a == nil || !a.ReadOnlyHint {
 			t.Errorf("%s should be read-only", n)
 		}
@@ -163,6 +163,8 @@ func TestToolsAndAnnotations(t *testing.T) {
 		"update_task":      {true, true},  // can retarget or unschedule a task
 		"set_task_enabled": {true, false}, // can pause a production job
 		"run_task":         {false, true},
+		"create_monitor":   {false, false}, // monitors only receive check-ins
+		"check_in":         {false, false},
 	} {
 		a := byName[n].Annotations
 		if a == nil || a.ReadOnlyHint || a.DestructiveHint == nil || *a.DestructiveHint != want.destructive ||

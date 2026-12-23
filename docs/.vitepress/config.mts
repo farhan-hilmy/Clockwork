@@ -40,6 +40,7 @@ export default defineConfig({
           { text: 'Runs and retries', link: '/guide/runs' },
           { text: 'Applications and API keys', link: '/guide/applications' },
           { text: 'Webhooks', link: '/guide/webhooks' },
+          { text: 'Check-ins (jobs elsewhere)', link: '/guide/check-ins' },
           { text: 'AI agents (MCP)', link: '/guide/mcp' },
         ],
       },
@@ -58,6 +59,7 @@ export default defineConfig({
           { text: 'API overview', link: '/reference/api' },
           { text: 'Endpoints', link: '/reference/endpoints' },
           { text: 'Architecture', link: '/reference/architecture' },
+          { text: 'Design note: check-ins', link: '/reference/check-ins-design' },
         ],
       },
       {

@@ -30,6 +30,14 @@
       "description": "Admin token only."
     },
     {
+      "name": "monitors",
+      "description": "Jobs that run elsewhere (AI scheduled tasks, cron on other machines) and check in. An application manages its own monitors; the admin manages anyone's."
+    },
+    {
+      "name": "check-ins",
+      "description": "Sent by monitored jobs to their secret check-in URL. No bearer token."
+    },
+    {
       "name": "webhooks",
       "description": "Signed event notifications. An application manages its own endpoints; the admin manages anyone's."
     }
@@ -1296,6 +1304,1070 @@
         }
       }
     },
+    "/monitors": {
+      "get": {
+        "tags": [
+          "monitors"
+        ],
+        "summary": "List monitors",
+        "description": "For an application, only its own; `application_id` is ignored.",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "query",
+            "description": "Admin only: filter by application",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "monitors"
+                  ],
+                  "properties": {
+                    "monitors": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Monitor"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "monitors"
+        ],
+        "summary": "Create a monitor",
+        "description": "Returns the check-in token and URL, the only time they are shown. A new monitor is due as if it had checked in when it was created, so a job that never checks in raises `monitor.late`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonitorCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitorWithToken"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        }
+      }
+    },
+    "/monitors/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "examples": [
+              "mon_01jc7q4zp3"
+            ]
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "monitors"
+        ],
+        "summary": "Get a monitor",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Monitor"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "monitors"
+        ],
+        "summary": "Update a monitor",
+        "description": "Changing the schedule, grace or enabled state restarts the deadline from now. Resuming a late monitor clears the late state.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonitorUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Monitor"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "monitors"
+        ],
+        "summary": "Delete a monitor and its check-ins",
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/monitors/{id}/rotate-token": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "examples": [
+              "mon_01jc7q4zp3"
+            ]
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "monitors"
+        ],
+        "summary": "Replace the check-in token",
+        "description": "The old check-in URL stops working at once. Returns the new token and URL, the only time they are shown.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitorWithToken"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/monitors/{id}/check-ins": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "examples": [
+              "mon_01jc7q4zp3"
+            ]
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "monitors"
+        ],
+        "summary": "List a monitor's check-ins",
+        "description": "Newest first.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckInPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "monitors"
+        ],
+        "summary": "Check in with a bearer token",
+        "description": "For jobs that hold an API key, instead of the secret URL.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckInCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckIn"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The monitor is paused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "description": "Too many check-ins",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/check-ins/{token}": {
+      "parameters": [
+        {
+          "name": "token",
+          "in": "path",
+          "required": true,
+          "description": "The monitor's secret check-in token (`cki_...`).",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "check-ins"
+        ],
+        "summary": "Report success (GET)",
+        "description": "Authenticated by the secret token in the path, not a bearer token. GET exists for tools that can only open a URL. The answer never describes the monitor.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "msg",
+            "in": "query",
+            "description": "Optional message, up to 1 KiB (longer is cut). `message` works too.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "duration_ms",
+            "in": "query",
+            "description": "Optional run duration. Measured from the last start when omitted.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "description": "The monitor's application is disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No monitor has this token (it may have been rotated)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The monitor is paused (`monitor_paused`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 4096 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "description": "More than 30 check-ins in a minute for this monitor (`rate_limited`); see Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "check-ins"
+        ],
+        "summary": "Report success (POST)",
+        "description": "Authenticated by the secret token in the path, not a bearer token. GET exists for tools that can only open a URL. The answer never describes the monitor.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "msg",
+            "in": "query",
+            "description": "Optional message, up to 1 KiB (longer is cut). `message` works too.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "duration_ms",
+            "in": "query",
+            "description": "Optional run duration. Measured from the last start when omitted.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "type": "string"
+                  },
+                  "duration_ms": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            },
+            "text/plain": {
+              "schema": {
+                "type": "string",
+                "description": "The whole body is the message."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "description": "The monitor's application is disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No monitor has this token (it may have been rotated)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The monitor is paused (`monitor_paused`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 4096 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "description": "More than 30 check-ins in a minute for this monitor (`rate_limited`); see Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/check-ins/{token}/start": {
+      "parameters": [
+        {
+          "name": "token",
+          "in": "path",
+          "required": true,
+          "description": "The monitor's secret check-in token (`cki_...`).",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "check-ins"
+        ],
+        "summary": "Report a start (GET)",
+        "description": "Authenticated by the secret token in the path, not a bearer token. GET exists for tools that can only open a URL. The answer never describes the monitor.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "msg",
+            "in": "query",
+            "description": "Optional message, up to 1 KiB (longer is cut). `message` works too.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "duration_ms",
+            "in": "query",
+            "description": "Optional run duration. Measured from the last start when omitted.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "description": "The monitor's application is disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No monitor has this token (it may have been rotated)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The monitor is paused (`monitor_paused`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 4096 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "description": "More than 30 check-ins in a minute for this monitor (`rate_limited`); see Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "check-ins"
+        ],
+        "summary": "Report a start (POST)",
+        "description": "Authenticated by the secret token in the path, not a bearer token. GET exists for tools that can only open a URL. The answer never describes the monitor.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "msg",
+            "in": "query",
+            "description": "Optional message, up to 1 KiB (longer is cut). `message` works too.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "duration_ms",
+            "in": "query",
+            "description": "Optional run duration. Measured from the last start when omitted.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "type": "string"
+                  },
+                  "duration_ms": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            },
+            "text/plain": {
+              "schema": {
+                "type": "string",
+                "description": "The whole body is the message."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "description": "The monitor's application is disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No monitor has this token (it may have been rotated)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The monitor is paused (`monitor_paused`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 4096 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "description": "More than 30 check-ins in a minute for this monitor (`rate_limited`); see Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/check-ins/{token}/fail": {
+      "parameters": [
+        {
+          "name": "token",
+          "in": "path",
+          "required": true,
+          "description": "The monitor's secret check-in token (`cki_...`).",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "check-ins"
+        ],
+        "summary": "Report a failure (GET)",
+        "description": "Authenticated by the secret token in the path, not a bearer token. GET exists for tools that can only open a URL. The answer never describes the monitor.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "msg",
+            "in": "query",
+            "description": "Optional message, up to 1 KiB (longer is cut). `message` works too.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "duration_ms",
+            "in": "query",
+            "description": "Optional run duration. Measured from the last start when omitted.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "description": "The monitor's application is disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No monitor has this token (it may have been rotated)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The monitor is paused (`monitor_paused`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 4096 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "description": "More than 30 check-ins in a minute for this monitor (`rate_limited`); see Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "check-ins"
+        ],
+        "summary": "Report a failure (POST)",
+        "description": "Authenticated by the secret token in the path, not a bearer token. GET exists for tools that can only open a URL. The answer never describes the monitor.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "msg",
+            "in": "query",
+            "description": "Optional message, up to 1 KiB (longer is cut). `message` works too.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "duration_ms",
+            "in": "query",
+            "description": "Optional run duration. Measured from the last start when omitted.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "type": "string"
+                  },
+                  "duration_ms": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            },
+            "text/plain": {
+              "schema": {
+                "type": "string",
+                "description": "The whole body is the message."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "description": "The monitor's application is disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No monitor has this token (it may have been rotated)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The monitor is paused (`monitor_paused`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 4096 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "description": "More than 30 check-ins in a minute for this monitor (`rate_limited`); see Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/stats": {
       "get": {
         "tags": [
@@ -2164,7 +3236,10 @@
           "execution.retrying",
           "execution.interrupted",
           "execution.skipped",
-          "webhook.test"
+          "webhook.test",
+          "monitor.late",
+          "monitor.failed",
+          "monitor.recovered"
         ]
       },
       "WebhookEndpoint": {
@@ -2376,8 +3451,360 @@
             "properties": {
               "execution": {
                 "$ref": "#/components/schemas/Execution"
+              },
+              "monitor": {
+                "$ref": "#/components/schemas/Monitor"
+              },
+              "check_in": {
+                "$ref": "#/components/schemas/CheckIn"
+              },
+              "previous_state": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "missed",
+                  "unfinished"
+                ],
+                "description": "monitor.late only"
+              },
+              "deadline": {
+                "type": "string",
+                "format": "date-time",
+                "description": "monitor.late only: the deadline that passed"
               }
             }
+          }
+        }
+      },
+      "Monitor": {
+        "type": "object",
+        "description": "A job that runs elsewhere and checks in with Clockwork.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "application_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "cron": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the job runs, as a 5-field cron expression. Set this or interval_seconds.",
+            "examples": [
+              "0 9 * * *"
+            ]
+          },
+          "timezone": {
+            "type": "string",
+            "default": "UTC",
+            "description": "IANA timezone for cron"
+          },
+          "interval_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 60,
+            "maximum": 3024000,
+            "description": "The job runs about this often. Set this or cron."
+          },
+          "grace_seconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 604800,
+            "default": 600,
+            "description": "How long after the expected time a check-in may still arrive."
+          },
+          "max_runtime_seconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 604800,
+            "default": 3600,
+            "description": "After a start, how long until a missing success or fail makes the monitor late."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "new",
+              "up",
+              "running",
+              "late",
+              "failed"
+            ]
+          },
+          "token_prefix": {
+            "type": "string",
+            "description": "First characters of the token, to tell tokens apart"
+          },
+          "last_check_in_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "last_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "start",
+              "success",
+              "fail",
+              null
+            ]
+          },
+          "last_message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Untrusted text sent by the job"
+          },
+          "deadline_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the monitor goes late without a check-in; null while paused"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "MonitorWithToken": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Monitor"
+          },
+          {
+            "type": "object",
+            "required": [
+              "token",
+              "check_in_url"
+            ],
+            "properties": {
+              "token": {
+                "type": "string",
+                "description": "Shown only on create and rotate"
+              },
+              "check_in_url": {
+                "type": "string",
+                "description": "Full URL when CLOCKWORK_PUBLIC_URL is set, otherwise a path"
+              }
+            }
+          }
+        ]
+      },
+      "MonitorCreate": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "application_id": {
+            "type": "string",
+            "description": "Admin only; applications always create for themselves"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "cron": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the job runs, as a 5-field cron expression. Set this or interval_seconds.",
+            "examples": [
+              "0 9 * * *"
+            ]
+          },
+          "timezone": {
+            "type": "string",
+            "default": "UTC",
+            "description": "IANA timezone for cron"
+          },
+          "interval_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 60,
+            "maximum": 3024000,
+            "description": "The job runs about this often. Set this or cron."
+          },
+          "grace_seconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 604800,
+            "default": 600,
+            "description": "How long after the expected time a check-in may still arrive."
+          },
+          "max_runtime_seconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 604800,
+            "default": 3600,
+            "description": "After a start, how long until a missing success or fail makes the monitor late."
+          }
+        }
+      },
+      "MonitorUpdate": {
+        "type": "object",
+        "description": "Omitted fields are left alone. Setting cron switches to a cron schedule; setting interval_seconds switches to an interval.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "cron": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the job runs, as a 5-field cron expression. Set this or interval_seconds.",
+            "examples": [
+              "0 9 * * *"
+            ]
+          },
+          "timezone": {
+            "type": "string",
+            "default": "UTC",
+            "description": "IANA timezone for cron"
+          },
+          "interval_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 60,
+            "maximum": 3024000,
+            "description": "The job runs about this often. Set this or cron."
+          },
+          "grace_seconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 604800,
+            "default": 600,
+            "description": "How long after the expected time a check-in may still arrive."
+          },
+          "max_runtime_seconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 604800,
+            "default": 3600,
+            "description": "After a start, how long until a missing success or fail makes the monitor late."
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CheckIn": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "monitor_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "start",
+              "success",
+              "fail"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "Untrusted text sent by the job"
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "url",
+              "api"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CheckInCreate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "start",
+              "success",
+              "fail"
+            ],
+            "default": "success"
+          },
+          "message": {
+            "type": "string"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "CheckInPage": {
+        "type": "object",
+        "required": [
+          "check_ins"
+        ],
+        "properties": {
+          "check_ins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckIn"
+            }
+          },
+          "next_cursor": {
+            "type": "string"
           }
         }
       }

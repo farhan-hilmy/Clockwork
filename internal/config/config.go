@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -45,6 +46,11 @@ type Config struct {
 	AppMaxWebhooks int           // webhook endpoints per application
 	AppMaxTimeout  time.Duration // longest timeout an application task may have
 	AppMaxRunning  int           // executions of one application running at once
+	AppMaxMonitors int           // monitors per application
+
+	// PublicURL is the address jobs outside this network reach Clockwork at,
+	// such as https://clockwork.example.com. Used to show full check-in URLs.
+	PublicURL string
 }
 
 // Load reads configuration using getenv (os.Getenv in production) and validates it.
@@ -66,6 +72,7 @@ func Load(getenv func(string) string) (Config, error) {
 		AdminToken:   get("CLOCKWORK_ADMIN_TOKEN", ""),
 		MetricsToken: get("CLOCKWORK_METRICS_TOKEN", ""),
 		WebDir:       get("CLOCKWORK_WEB_DIR", ""),
+		PublicURL:    strings.TrimRight(get("CLOCKWORK_PUBLIC_URL", ""), "/"),
 		LogFormat:    strings.ToLower(get("CLOCKWORK_LOG_FORMAT", "json")),
 	}
 
@@ -128,6 +135,12 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.AppMaxTasks = positiveInt(get, "CLOCKWORK_APP_MAX_TASKS", "500", &errs)
 	cfg.AppMaxWebhooks = positiveInt(get, "CLOCKWORK_APP_MAX_WEBHOOKS", "20", &errs)
 	cfg.AppMaxRunning = positiveInt(get, "CLOCKWORK_APP_MAX_RUNNING", "2", &errs)
+	cfg.AppMaxMonitors = positiveInt(get, "CLOCKWORK_APP_MAX_MONITORS", "100", &errs)
+	if cfg.PublicURL != "" {
+		if u, err := url.Parse(cfg.PublicURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+			errs = append(errs, fmt.Errorf("CLOCKWORK_PUBLIC_URL must be an absolute http or https URL such as https://clockwork.example.com, got %q", cfg.PublicURL))
+		}
+	}
 	cfg.AppMaxTimeout = duration(get, "CLOCKWORK_APP_MAX_TIMEOUT", "5m", time.Second, 24*time.Hour, &errs)
 
 	if cfg.Retention, err = ParseRetention(get("CLOCKWORK_RETENTION", "")); err != nil {

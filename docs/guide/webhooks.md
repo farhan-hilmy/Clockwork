@@ -12,9 +12,12 @@ An application, or the operator for any application, registers endpoints that re
 | `execution.failed` | An attempt failed and no attempt follows. |
 | `execution.interrupted` | Shutdown or a lost worker interrupted an attempt. It may be retried. |
 | `execution.skipped` | A run was skipped: `concurrency_policy=forbid` and another run was active. |
+| `monitor.late` | A [monitor](./check-ins) missed its deadline: no check-in arrived, or a started run never finished. |
+| `monitor.failed` | A monitored job checked in with `fail`. |
+| `monitor.recovered` | A monitored job succeeded again after being late or failed. |
 | `webhook.test` | You asked for one with `POST /webhooks/{id}/test`. |
 
-An endpoint with an empty `events` list gets every event. Pausing an endpoint holds its deliveries until it is resumed.
+An endpoint with an empty `events` list gets every event, including event types added in later versions, so switch on `type` and ignore types you don't handle. Pausing an endpoint holds its deliveries until it is resumed.
 
 ## The request
 
@@ -29,7 +32,7 @@ Clockwork-Signature: t=1763452800,v1=5d41402abc4b2a76b9719d911017c592…
 {"id": "evt_…", "type": "execution.failed", "created_at": "…", "application_id": "…", "data": {"execution": {…}}}
 ```
 
-`data.execution` is the execution as the API returns it, at the moment of the event.
+For `execution.*` events, `data.execution` is the execution as the API returns it, at the moment of the event. For `monitor.*` events, `data` has `monitor`, `previous_state`, the `check_in` that caused the event (for `failed` and `recovered`), and for `late` the missed `deadline` and a `reason` (`missed` or `unfinished`).
 
 ## Verifying the signature
 

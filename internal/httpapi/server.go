@@ -16,6 +16,7 @@ import (
 	"github.com/farhan-hilmy/clockwork/internal/apps"
 	"github.com/farhan-hilmy/clockwork/internal/executions"
 	"github.com/farhan-hilmy/clockwork/internal/metrics"
+	"github.com/farhan-hilmy/clockwork/internal/monitors"
 	"github.com/farhan-hilmy/clockwork/internal/tasks"
 	"github.com/farhan-hilmy/clockwork/internal/webhooks"
 )
@@ -30,6 +31,7 @@ type Deps struct {
 	Tasks      *tasks.Service
 	Executions *executions.Service
 	Webhooks   *webhooks.Service
+	Monitors   *monitors.Service
 	Retention  time.Duration // how long finished history is kept; 0 = forever (shown to the admin in /meta)
 	Apps       *apps.Service
 	DB         Pinger
@@ -74,9 +76,20 @@ func NewRouter(d Deps) http.Handler {
 	eh := &executionHandlers{svc: d.Executions, tasks: h}
 	ah := &applicationHandlers{svc: d.Apps, tasks: h}
 	wh := &webhookHandlers{svc: d.Webhooks, tasks: h}
+	mh := &monitorHandlers{svc: d.Monitors, tasks: h}
 	r.Route("/api/v1", func(api chi.Router) {
 		// The API description is public: it holds no data, and tools fetch it without credentials.
 		api.Get("/openapi.json", serveOpenAPI)
+
+		// Check-ins from monitored jobs. The secret token in the path is the credential.
+		for _, kind := range []string{monitors.KindSuccess, monitors.KindStart, monitors.KindFail} {
+			path := "/check-ins/{token}"
+			if kind != monitors.KindSuccess {
+				path += "/" + kind
+			}
+			api.Get(path, mh.publicCheckIn(kind))
+			api.Post(path, mh.publicCheckIn(kind))
+		}
 
 		api.Group(func(api chi.Router) {
 			api.Use(authenticate(d.AdminToken, d.Apps, d.Logger))
@@ -124,6 +137,14 @@ func NewRouter(d Deps) http.Handler {
 			api.Get("/webhooks/{id}/deliveries", wh.deliveries)
 			api.Get("/webhooks/{id}/deliveries/{deliveryID}", wh.delivery)
 			api.Post("/webhooks/{id}/deliveries/{deliveryID}/redeliver", wh.redeliver)
+			api.Get("/monitors", mh.list)
+			api.Post("/monitors", mh.create)
+			api.Get("/monitors/{id}", mh.get)
+			api.Patch("/monitors/{id}", mh.update)
+			api.Delete("/monitors/{id}", mh.delete)
+			api.Post("/monitors/{id}/rotate-token", mh.rotateToken)
+			api.Get("/monitors/{id}/check-ins", mh.checkIns)
+			api.Post("/monitors/{id}/check-ins", mh.checkIn)
 
 			api.Group(func(api chi.Router) {
 				api.Use(adminOnly)
@@ -185,7 +206,7 @@ func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
 			}
 			// The query string is not logged: it may carry secrets in future endpoints.
 			log.Info("http request",
-				"method", r.Method, "path", r.URL.Path, "status", ww.Status(),
+				"method", r.Method, "path", logPath(r.URL.Path), "status", ww.Status(),
 				"bytes", ww.BytesWritten(), "duration_ms", time.Since(start).Milliseconds(),
 				"request_id", middleware.GetReqID(r.Context()))
 		})

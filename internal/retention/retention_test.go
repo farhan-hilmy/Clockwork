@@ -46,7 +46,12 @@ func seed(t *testing.T) *pgxpool.Pool {
 			t.Fatalf("%s: %v", sql, err)
 		}
 	}
-	exec(`TRUNCATE executions, tasks, webhook_endpoints CASCADE; DELETE FROM applications WHERE id <> 'app_clockwork'`)
+	exec(`TRUNCATE executions, tasks, webhook_endpoints, monitors CASCADE; DELETE FROM applications WHERE id <> 'app_clockwork'`)
+	exec(`INSERT INTO monitors (id, application_id, name, interval_seconds, grace_seconds, max_runtime_seconds, state, token_hash, token_prefix, deadline_at)
+		VALUES ('mon_1', 'app_clockwork', 'm', 3600, 600, 3600, 'up', '\x01', 'cki_x', now())`)
+	for id, age := range map[string]time.Duration{"chk_old_1": 31 * day, "chk_old_2": 90 * day, "chk_recent": 29 * day} {
+		exec(`INSERT INTO check_ins (id, monitor_id, kind, source, created_at) VALUES ($1, 'mon_1', 'success', 'url', $2)`, id, now.Add(-age))
+	}
 	exec(`INSERT INTO tasks (id, application_id, name, runner_type, runner_config, timeout_seconds, max_attempts, backoff_initial_seconds, backoff_max_seconds)
 		VALUES ('tsk_1', 'app_clockwork', 't', 'http', '{"url":"https://example.com"}', 30, 1, 10, 300)`)
 	exec(`INSERT INTO webhook_endpoints (id, application_id, url, secret) VALUES ('whk_1', 'app_clockwork', 'https://hooks.example.com', 's')`)
@@ -114,8 +119,11 @@ func TestSweepDeletesOnlyOldFinishedHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Executions != 5 || r.Deliveries != 2 {
-		t.Fatalf("deleted %+v, want 5 executions and 2 deliveries", r)
+	if r.Executions != 5 || r.Deliveries != 2 || r.CheckIns != 2 {
+		t.Fatalf("deleted %+v, want 5 executions, 2 deliveries and 2 check-ins", r)
+	}
+	if got, want := ids(t, pool, "check_ins"), []string{"chk_recent"}; !slices.Equal(got, want) {
+		t.Fatalf("check-ins left %v, want %v", got, want)
 	}
 	if got, want := ids(t, pool, "executions"), []string{"exe_old_queued", "exe_old_running", "exe_recent_succeeded"}; !slices.Equal(got, want) {
 		t.Fatalf("executions left %v, want %v", got, want)
@@ -131,6 +139,9 @@ func TestSweepDeletesOnlyOldFinishedHistory(t *testing.T) {
 	if e, d := metricstest.Value(t, m, "clockwork_retention_deleted_rows_total", "table", "executions"),
 		metricstest.Value(t, m, "clockwork_retention_deleted_rows_total", "table", "webhook_deliveries"); e != 5 || d != 2 {
 		t.Fatalf("retention metrics: %v executions, %v deliveries", e, d)
+	}
+	if c := metricstest.Value(t, m, "clockwork_retention_deleted_rows_total", "table", "check_ins"); c != 2 {
+		t.Fatalf("retention metrics: %v check-ins", c)
 	}
 }
 

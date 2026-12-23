@@ -37,8 +37,9 @@ One Go binary and one PostgreSQL database. There is no Redis, message broker or 
 | `runners` | `Runner` interface plus `http` and `shell` implementations. | M3 |
 | `apps` | Application identity, API keys, ownership checks. | M5 |
 | `webhooks` | Endpoint registration, event outbox, signed delivery (dispatcher), retries, delivery log. | M6 |
-| `retention` | Hourly sweep deleting finished executions and webhook deliveries older than `CLOCKWORK_RETENTION`, in batches. | M9 |
+| `retention` | Hourly sweep deleting finished executions, webhook deliveries and check-ins older than `CLOCKWORK_RETENTION`, in batches. | M9 |
 | `metrics` | Prometheus collectors. Components record events through an optional `*Metrics`; backlog gauges are read from the database at scrape time. | M11 |
+| `monitors` | Monitors of jobs that run elsewhere: check-ins by secret URL or API, deadlines from cron or interval, and a sweep that marks overdue monitors late and emits webhook events. | M13 |
 | `mcpserver` (+ `cmd/clockwork-mcp`) | MCP server over stdio for AI agents: a client of `/api/v1` with one application key, never part of the server process. | M8 |
 
 These boundaries are enforced by direction of imports: `httpapi` → `tasks`/`apps`/… → `store`. Domain packages never import `httpapi`, and runners never import the scheduler.
@@ -53,6 +54,8 @@ These boundaries are enforced by direction of imports: `httpapi` → `tasks`/`ap
 | `app_credentials` | API keys per application: name, display prefix, SHA-256 hash of the key, `last_used_at` (written at most once a minute), `revoked_at`. Deleted with their application. |
 | `webhook_endpoints` | URLs owned by an application, with an event filter, a signing secret and an enabled flag. |
 | `webhook_deliveries` | The outbox: one row per (event, endpoint), carrying the payload, status, attempts, next attempt time and the last response. |
+| `monitors` | Jobs that run outside Clockwork: expected schedule (cron + timezone, or interval), grace, max runtime, state, `deadline_at`, and the SHA-256 hash of the check-in token. |
+| `check_ins` | One row per check-in: kind (start, success, fail), a plain-text message of at most 1 KiB, duration, and source (URL or API). |
 
 IDs are prefixed ULIDs (`tsk_…`, `exe_…`, `app_…`). They sort by creation time, which makes cursor pagination simple.
 
@@ -103,6 +106,8 @@ Tasks without a schedule have no place to set the policy and use `forbid`.
 - **Signing:** `Clockwork-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<body>")>`, computed at send time, so retries carry a fresh timestamp. Receivers deduplicate on the event `id` in the signed body. `Clockwork-Delivery` is informational and not signed.
 - **Secrets:** stored as is, because HMAC needs them. They are returned only on create and rotate, and rotation takes effect immediately.
 
+**Monitors.** A check-in updates its monitor in one transaction, under a row lock: state, `last_check_in_at`, the next `deadline_at`, and a `monitor.failed` or `monitor.recovered` event in the outbox. Every 15 seconds each instance sweeps enabled monitors whose deadline has passed (`FOR UPDATE SKIP LOCKED`, batches of 100), marks them `late` and writes `monitor.late`. The row lock serialises a check-in racing with the sweep, and the state change makes a second sweeper's pass a no-op, so each incident produces one event. Deadlines follow the instance clock, like the rest of Clockwork.
+
 ## 4. APIs
 
 - `/healthz` (liveness) and `/readyz` (database reachable).
@@ -121,7 +126,7 @@ Tasks without a schedule have no place to set the policy and use `forbid`.
 
 | Risk | Mitigation |
 |---|---|
-| Unauthenticated access | Every `/api/v1` route except `openapi.json` requires a bearer token: the admin token (`CLOCKWORK_ADMIN_TOKEN`, compared in constant time; the server refuses to start without one) or an application API key. |
+| Unauthenticated access | Every `/api/v1` route except `openapi.json` and the check-in URLs requires a bearer token: the admin token (`CLOCKWORK_ADMIN_TOKEN`, compared in constant time; the server refuses to start without one) or an application API key. |
 | One application reading or changing another's data | Ownership checks on every task and execution route; other applications' resources answer 404. Covered by `TestApplicationsCannotSeeEachOther`. |
 | Arbitrary command execution | Shell tasks are disabled unless `CLOCKWORK_ENABLE_SHELL=true`. External applications will never be allowed to create shell tasks. Runs get a timeout, a process-group kill, an output size cap, and only the environment variables set on the task. Running Clockwork as a non-root user in a container is strongly recommended. |
 | Credential leakage | Sensitive HTTP headers and shell environment variables are masked as `********` in every API response and log. Sending the mask back on update keeps the stored value. API keys are stored as SHA-256 hashes and shown only once, at creation. |
@@ -129,6 +134,8 @@ Tasks without a schedule have no place to set the policy and use `forbid`.
 | Oversized input | Request bodies are capped at 1 MiB, and runner configs and stored output excerpts are bounded. |
 | Webhook spoofing and replay | Deliveries are HMAC-SHA256 signed over a timestamp and the body with a per-endpoint secret. Receivers verify in constant time and reject old timestamps. |
 | SSRF via webhook endpoints | Same address rule as HTTP tasks, checked at connect time; redirects are not followed. |
+| Guessed or leaked check-in URLs | The token is `cki_` plus 256 random bits, stored as a SHA-256 hash and shown once. A check-in answer never describes the monitor, so a leaked URL can only add check-ins to one monitor; rotating replaces it. Request logs keep only the token's first characters. Each monitor accepts 30 check-ins a minute, bodies are capped at 4 KiB and messages at 1 KiB. |
+| Prompt injection through check-in messages | Messages are stored and shown as plain text. The MCP tools return them as `*_untrusted` fields with a note. |
 
 Clockwork has not had a security review. Do not expose it to the internet without one.
 
@@ -166,3 +173,4 @@ After the MVP:
 | M10 Documentation site | this site: VitePress from `docs/`, API reference generated from the OpenAPI document, deployed to GitHub Pages | CI builds the site and fails on dead links; `main` deploys it |
 | M11 Metrics | Prometheus `/metrics` behind `CLOCKWORK_METRICS_TOKEN`: run, scheduler, webhook, retention and API counters; queue, lag and backlog gauges read from the database ([Monitoring](../guide/monitoring)) | output parses as Prometheus text; tests show every metric moving; the token is enforced; CI green |
 | M12 Several instances | per-application running cap held across instances (advisory lock), lease fencing when renewals fail, clock skew check and metric, [operator guide](../guide/several-instances) | Postgres tests with several schedulers and pools; the cap test and the fencing test fail without their fix; a live test with two instances, one cut from the database, shows no overlapping attempts; CI green |
+| M13 Check-ins | monitors for jobs that run elsewhere (AI scheduled tasks, remote cron): secret check-in URLs, cron or interval deadlines, late/failed/recovered webhook events, UI page, MCP tools, metrics, [guide](../guide/check-ins) with a tunnel recipe | Postgres tests for each state change, DST deadlines, rate limit, isolation, and four concurrent sweepers emitting each late event once; a live test where a job checks in through a tunnel and the late webhook arrives; CI green |

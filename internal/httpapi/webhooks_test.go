@@ -9,6 +9,7 @@ import (
 
 	"github.com/farhan-hilmy/clockwork/internal/apps"
 	"github.com/farhan-hilmy/clockwork/internal/executions"
+	"github.com/farhan-hilmy/clockwork/internal/monitors"
 	"github.com/farhan-hilmy/clockwork/internal/store"
 	"github.com/farhan-hilmy/clockwork/internal/tasks"
 	"github.com/farhan-hilmy/clockwork/internal/webhooks"
@@ -16,6 +17,12 @@ import (
 
 // newPostgresServer is the router over the real Postgres services.
 func newPostgresServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	return newPostgresServerWithLog(t, slog.New(slog.NewTextHandler(io.Discard, nil)))
+}
+
+// newPostgresServerWithLog is newPostgresServer with a chosen request logger.
+func newPostgresServerWithLog(t *testing.T, log *slog.Logger) *httptest.Server {
 	t.Helper()
 	url := os.Getenv("CLOCKWORK_TEST_DATABASE_URL")
 	if url == "" {
@@ -29,7 +36,7 @@ func newPostgresServer(t *testing.T) *httptest.Server {
 	if err := store.Migrate(t.Context(), pool); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(t.Context(), `TRUNCATE executions, tasks, app_credentials, webhook_endpoints CASCADE;
+	if _, err := pool.Exec(t.Context(), `TRUNCATE executions, tasks, app_credentials, webhook_endpoints, monitors CASCADE;
 		DELETE FROM applications WHERE id <> 'app_clockwork'`); err != nil {
 		t.Fatal(err)
 	}
@@ -38,8 +45,9 @@ func newPostgresServer(t *testing.T) *httptest.Server {
 		Executions: executions.NewService(executions.NewPostgresRepository(pool), nil),
 		Apps:       apps.NewService(apps.NewPostgresRepository(pool), nil),
 		Webhooks:   webhooks.NewService(pool, nil),
+		Monitors:   monitors.NewService(pool, monitors.Options{MaxPerApplication: 3, PublicURL: "https://clockwork.example.com"}),
 		DB:         pool, AdminToken: token,
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Logger: log,
 	}))
 	t.Cleanup(srv.Close)
 	return srv

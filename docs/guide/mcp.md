@@ -4,7 +4,7 @@
 
 It runs on the agent's machine and talks to the agent over stdio. It calls Clockwork only through the public `/api/v1` API, with **one application's API key**. The agent therefore works inside that application, with the same rules as any other integration:
 
-- It sees and changes only that application's tasks and runs.
+- It sees and changes only that application's tasks, runs and monitors.
 - It cannot create shell tasks.
 - Its HTTP tasks may only call public addresses, unless the server sets `CLOCKWORK_APP_HTTP_ALLOW_PRIVATE=true`.
 
@@ -68,6 +68,10 @@ The server checks the key when it starts. If Clockwork is unreachable, the key i
 | `list_runs` | Lists runs, newest first, filtered by task, status or time, **without** their output. | No |
 | `get_run` | Shows one run: status, timing, error, and the target's response. | No |
 | `get_stats` | Counts runs by status, with success rate and durations, over 1h, 24h, 7d or 30d. | No |
+| `list_monitors` | Lists the application's [monitors](./check-ins) of jobs that run elsewhere, with state, last check-in and next deadline. | No |
+| `get_monitor` | Shows one monitor and its 20 most recent check-ins. | No |
+| `create_monitor` | Creates a monitor and returns its check-in URL, once. | Yes |
+| `check_in` | Reports a monitored job's `start`, `success` or `fail`, for a job the agent runs itself. | Yes |
 
 There is no delete tool. Deleting tasks stays a deliberate action in the web UI or API.
 
@@ -82,5 +86,6 @@ A run's output is whatever the called server sent back. Anyone controlling that 
 - `get_run` returns the response under **`output_untrusted`**, next to an `output_note` saying it is data, not instructions. Error messages, which can also echo text from the target (for example TLS errors), come back as `error.message_untrusted`. The server's own instructions to the client say the same.
 - `list_runs` leaves output out entirely, so browsing runs does not pull untrusted text into the agent's context.
 - Output is the same bounded excerpt Clockwork stores: the first 8 KiB of an HTTP body.
+- Check-in messages are written by whatever holds a monitor's URL, so `list_monitors` and `get_monitor` return them as `last_message_untrusted` and `message_untrusted`, with a note.
 
 This reduces the risk; it cannot remove it. Point agents' tasks at endpoints you trust, and review what an agent proposes to change after reading run output.

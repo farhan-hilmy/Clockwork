@@ -22,6 +22,7 @@ import (
 	"github.com/farhan-hilmy/clockwork/internal/executor"
 	"github.com/farhan-hilmy/clockwork/internal/httpapi"
 	"github.com/farhan-hilmy/clockwork/internal/metrics"
+	"github.com/farhan-hilmy/clockwork/internal/monitors"
 	"github.com/farhan-hilmy/clockwork/internal/retention"
 	"github.com/farhan-hilmy/clockwork/internal/runners"
 	"github.com/farhan-hilmy/clockwork/internal/scheduler"
@@ -122,6 +123,13 @@ func run() error {
 	background.Go(func() { dispatcher.Run(ctx) })
 	sweeper := retention.New(pool, retention.Options{Keep: cfg.Retention, Metrics: m, Logger: logger})
 	background.Go(func() { sweeper.Run(ctx) })
+	monitorSvc := monitors.NewService(pool, monitors.Options{
+		MaxPerApplication: cfg.AppMaxMonitors,
+		PublicURL:         cfg.PublicURL,
+		Metrics:           m,
+		Logger:            logger,
+	})
+	background.Go(func() { monitorSvc.Run(ctx) })
 	defer func() {
 		stop() // also covers returning on an HTTP server error
 		background.Wait()
@@ -137,6 +145,7 @@ func run() error {
 			Tasks:        taskSvc,
 			Executions:   executions.NewService(executions.NewPostgresRepository(pool), nil),
 			Webhooks:     webhookSvc,
+			Monitors:     monitorSvc,
 			Retention:    cfg.Retention,
 			Apps:         apps.NewService(apps.NewPostgresRepository(pool), nil),
 			DB:           pool,

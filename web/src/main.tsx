@@ -8,6 +8,7 @@ import { Layout } from "./Layout";
 import { Dashboard } from "./pages/Dashboard";
 import { Executions } from "./pages/Executions";
 import { Integrations } from "./pages/Integrations";
+import { Monitors } from "./pages/Monitors";
 import { Settings } from "./pages/Other";
 import { TaskForm } from "./pages/TaskForm";
 import { Tasks } from "./pages/Tasks";
@@ -30,6 +31,7 @@ function AuthedApp() {
         <Route path="tasks/new" element={<TaskForm />} />
         <Route path="tasks/:id" element={<TaskForm />} />
         <Route path="executions" element={<Executions />} />
+        <Route path="monitors" element={<Monitors />} />
         <Route path="integrations" element={<Integrations />} />
         <Route path="settings" element={<Settings />} />
         <Route path="*" element={<EmptyState title="Page not found" body="There is nothing at this address." />} />

@@ -89,6 +89,7 @@ func TestNilMetricsRecordNothing(t *testing.T) {
 	m.RetentionDeleted("executions", 1)
 	m.BackgroundError("scheduler")
 	m.HTTPRequest("GET", "/api/v1/tasks", 200, time.Second)
+	m.CheckIn("success")
 }
 
 func TestEventMetricsMove(t *testing.T) {
@@ -109,6 +110,9 @@ func TestEventMetricsMove(t *testing.T) {
 	m.RetentionDeleted("webhook_deliveries", 7)
 	m.BackgroundError("dispatcher")
 	m.BackgroundError("dispatcher")
+	m.CheckIn("success")
+	m.CheckIn("success")
+	m.CheckIn("fail")
 	m.HTTPRequest("GET", "/api/v1/tasks/{id}", 404, 5*time.Millisecond)
 	done := m.WorkerBusy()
 	m.WorkerBusy()
@@ -130,6 +134,8 @@ func TestEventMetricsMove(t *testing.T) {
 	expect(t, f, "clockwork_retention_deleted_rows_total", map[string]string{"table": "executions"}, 1500)
 	expect(t, f, "clockwork_retention_deleted_rows_total", map[string]string{"table": "webhook_deliveries"}, 7)
 	expect(t, f, "clockwork_background_errors_total", map[string]string{"loop": "dispatcher"}, 2)
+	expect(t, f, "clockwork_check_ins_total", map[string]string{"kind": "success"}, 2)
+	expect(t, f, "clockwork_check_ins_total", map[string]string{"kind": "fail"}, 1)
 	expect(t, f, "clockwork_http_requests_total", map[string]string{"method": "GET", "route": "/api/v1/tasks/{id}", "code": "404"}, 1)
 	expect(t, f, "clockwork_http_request_duration_seconds", map[string]string{"method": "GET", "route": "/api/v1/tasks/{id}"}, 1)
 	expect(t, f, "clockwork_executor_busy_workers", nil, 2)
@@ -169,7 +175,7 @@ func TestDatabaseGauges(t *testing.T) {
 			t.Fatalf("%s: %v", sql, err)
 		}
 	}
-	exec(`TRUNCATE executions, tasks, webhook_endpoints CASCADE; DELETE FROM applications WHERE id <> 'app_clockwork'`)
+	exec(`TRUNCATE executions, tasks, webhook_endpoints, monitors CASCADE; DELETE FROM applications WHERE id <> 'app_clockwork'`)
 	exec(`INSERT INTO applications (id, name) VALUES ('app_x', 'x')`)
 	task := `INSERT INTO tasks (id, application_id, name, runner_type, runner_config, timeout_seconds, max_attempts,
 		backoff_initial_seconds, backoff_max_seconds, enabled, next_run_at)
@@ -199,8 +205,20 @@ func TestDatabaseGauges(t *testing.T) {
 	exec(dlv, "dlv_held", "whk_paused", "execution.failed", "pending", ago(time.Hour))  // paused endpoint: held on purpose
 	exec(dlv, "dlv_test", "whk_paused", "webhook.test", "pending", ago(10*time.Second)) // tests go out even when paused
 
+	mon := `INSERT INTO monitors (id, application_id, name, interval_seconds, grace_seconds, max_runtime_seconds, enabled, state,
+		token_hash, token_prefix, deadline_at) VALUES ($1, $2, $1, 3600, 600, 3600, $3, $4, decode(md5($1), 'hex'), 'cki_x', now())`
+	exec(mon, "mon_up1", "app_clockwork", true, "up")
+	exec(mon, "mon_up2", "app_clockwork", true, "up")
+	exec(mon, "mon_late", "app_clockwork", true, "late")
+	exec(mon, "mon_paused", "app_clockwork", false, "late") // paused: reported as paused, not late
+	exec(mon, "mon_x", "app_x", true, "failed")
+
 	m := metrics.New(metrics.Options{DB: pool, Now: func() time.Time { return now }})
 	f := scrape(t, m)
+	expect(t, f, "clockwork_monitors", map[string]string{"application": "app_clockwork", "state": "up"}, 2)
+	expect(t, f, "clockwork_monitors", map[string]string{"application": "app_clockwork", "state": "late"}, 1)
+	expect(t, f, "clockwork_monitors", map[string]string{"application": "app_clockwork", "state": "paused"}, 1)
+	expect(t, f, "clockwork_monitors", map[string]string{"application": "app_x", "state": "failed"}, 1)
 	expect(t, f, "clockwork_database_up", nil, 1)
 	expect(t, f, "clockwork_executions", map[string]string{"application": "app_clockwork", "status": "queued"}, 3)
 	expect(t, f, "clockwork_executions", map[string]string{"application": "app_clockwork", "status": "running"}, 1)

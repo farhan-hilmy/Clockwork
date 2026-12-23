@@ -39,6 +39,8 @@ services:
       CLOCKWORK_APP_MAX_WEBHOOKS: ${CLOCKWORK_APP_MAX_WEBHOOKS:-20}
       CLOCKWORK_APP_MAX_TIMEOUT: ${CLOCKWORK_APP_MAX_TIMEOUT:-5m}
       CLOCKWORK_APP_MAX_RUNNING: ${CLOCKWORK_APP_MAX_RUNNING:-2}
+      CLOCKWORK_APP_MAX_MONITORS: ${CLOCKWORK_APP_MAX_MONITORS:-100}
+      CLOCKWORK_PUBLIC_URL: ${CLOCKWORK_PUBLIC_URL:-}
     # Lets tasks and webhooks address services on the Docker host as host.docker.internal
     # (built into Docker Desktop; needed on Linux).
     extra_hosts:

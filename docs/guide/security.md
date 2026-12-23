@@ -12,6 +12,17 @@ Every API call requires a token. The admin token has full access: treat it like 
 
 Compose binds the port to `127.0.0.1`. Put a TLS-terminating reverse proxy in front before exposing Clockwork to a network.
 
+## Check-in URLs
+
+[Check-in URLs](./check-ins) are the one part of the API that needs no bearer token: the secret in the path is the credential.
+
+- The token has 256 random bits and is stored as a SHA-256 hash.
+- An answer never describes the monitor, so a leaked URL lets someone add check-ins to one monitor and nothing more.
+- Request logs keep only the token's first 10 characters.
+- Each monitor accepts 30 check-ins a minute. Bodies are capped at 4 KiB and messages at 1 KiB.
+
+If AI providers or other hosts must reach Clockwork from the internet, expose **only** `/api/v1/check-ins/`, as the [tunnel recipe](./check-ins#reaching-clockwork-from-the-internet) does, and keep the UI and the rest of the API private.
+
 ## Shell tasks
 
 Shell tasks run arbitrary commands as the Clockwork process user, with access to anything that user can reach.
@@ -40,7 +51,7 @@ Secrets in task headers, query parameters and shell environment are stored in pl
 
 ## Limits
 
-Applications are limited so one cannot exhaust the server: `CLOCKWORK_APP_MAX_TASKS`, `CLOCKWORK_APP_MAX_WEBHOOKS`, `CLOCKWORK_APP_MAX_TIMEOUT` and `CLOCKWORK_APP_MAX_RUNNING` (see [Configuration](./configuration#application-limits)). The operator's default application is exempt.
+Applications are limited so one cannot exhaust the server: `CLOCKWORK_APP_MAX_TASKS`, `CLOCKWORK_APP_MAX_WEBHOOKS`, `CLOCKWORK_APP_MAX_TIMEOUT`, `CLOCKWORK_APP_MAX_RUNNING` and `CLOCKWORK_APP_MAX_MONITORS` (see [Configuration](./configuration#application-limits)). The operator's default application is exempt.
 
 ## Web UI
 
@@ -48,7 +59,7 @@ The web UI is served with a strict Content-Security-Policy (same-origin scripts 
 
 ## AI agents
 
-`clockwork-mcp` refuses the admin token and marks run output and error messages as untrusted. See [AI agents (MCP)](./mcp#run-output-is-untrusted).
+`clockwork-mcp` refuses the admin token and marks run output, error messages and check-in messages as untrusted. See [AI agents (MCP)](./mcp#run-output-is-untrusted).
 
 ## Not handled by Clockwork
 

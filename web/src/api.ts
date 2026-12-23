@@ -90,6 +90,9 @@ export const webhookEventTypes = [
   "execution.retrying",
   "execution.interrupted",
   "execution.skipped",
+  "monitor.late",
+  "monitor.failed",
+  "monitor.recovered",
   "webhook.test",
 ] as const;
 export type WebhookEventType = (typeof webhookEventTypes)[number];
@@ -119,6 +122,54 @@ export interface WebhookDelivery {
   last_error: string | null;
   last_response: string | null;
   delivered_at: string | null;
+  created_at: string;
+}
+
+export type MonitorState = "new" | "up" | "running" | "late" | "failed";
+export type CheckInKind = "start" | "success" | "fail";
+
+/** A job that runs outside Clockwork and checks in; late when a check-in does not arrive in time. */
+export interface Monitor {
+  id: string;
+  application_id: string;
+  name: string;
+  description: string;
+  cron: string | null;
+  timezone: string;
+  interval_seconds: number | null;
+  grace_seconds: number;
+  max_runtime_seconds: number;
+  enabled: boolean;
+  state: MonitorState;
+  token_prefix: string;
+  last_check_in_at: string | null;
+  last_kind: CheckInKind | null;
+  last_message: string | null;
+  deadline_at: string | null; // null while paused
+  created_at: string;
+  updated_at: string;
+  token?: string; // only on create and rotate
+  check_in_url?: string; // only on create and rotate
+}
+
+export interface MonitorInput {
+  application_id?: string;
+  name: string;
+  description: string;
+  cron: string | null;
+  timezone: string;
+  interval_seconds: number | null;
+  grace_seconds?: number;
+  max_runtime_seconds?: number;
+}
+
+export interface CheckIn {
+  id: string;
+  monitor_id: string;
+  kind: CheckInKind;
+  message: string;
+  duration_ms: number | null;
+  source: "url" | "api";
   created_at: string;
 }
 
@@ -293,6 +344,15 @@ export const api = {
     request<{ deliveries: WebhookDelivery[] }>("GET", `/webhooks/${encodeURIComponent(id)}/deliveries?limit=20`).then((r) => r.deliveries),
   redeliver: (id: string, deliveryId: string) =>
     request<WebhookDelivery>("POST", `/webhooks/${encodeURIComponent(id)}/deliveries/${encodeURIComponent(deliveryId)}/redeliver`),
+  listMonitors: (appId?: string) =>
+    request<{ monitors: Monitor[] }>("GET", `/monitors${query({ application_id: appId })}`).then((r) => r.monitors),
+  createMonitor: (input: MonitorInput) => request<Monitor>("POST", "/monitors", input),
+  updateMonitor: (id: string, input: Partial<Omit<MonitorInput, "application_id">> & { enabled?: boolean }) =>
+    request<Monitor>("PATCH", `/monitors/${encodeURIComponent(id)}`, input),
+  deleteMonitor: (id: string) => request<void>("DELETE", `/monitors/${encodeURIComponent(id)}`),
+  rotateMonitorToken: (id: string) => request<Monitor>("POST", `/monitors/${encodeURIComponent(id)}/rotate-token`),
+  listCheckIns: (id: string) =>
+    request<{ check_ins: CheckIn[] }>("GET", `/monitors/${encodeURIComponent(id)}/check-ins?limit=20`).then((r) => r.check_ins),
   revokeKey: (appId: string, keyId: string) =>
     request<void>("DELETE", `/applications/${encodeURIComponent(appId)}/keys/${encodeURIComponent(keyId)}`),
   listTasks: (params: { q?: string; enabled?: boolean; application_id?: string; runner?: RunnerType | ""; cursor?: string; limit?: number } = {}) =>

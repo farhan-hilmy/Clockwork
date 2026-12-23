@@ -4,10 +4,10 @@ Clockwork's REST API lives under `/api/v1`. The web UI uses the same API. Every 
 
 ## Authentication
 
-Every `/api/v1` request needs `Authorization: Bearer <token>`. The token is either:
+Every `/api/v1` request needs `Authorization: Bearer <token>`, except `openapi.json` and the [check-in URLs](../guide/check-ins). The token is either:
 
 - **the admin token** (`CLOCKWORK_ADMIN_TOKEN`): full access, used by the web UI and operators;
-- **an application API key** (`cwk_…`): access to that application's own tasks and executions only. Anything else answers `404`. See [Applications and API keys](../guide/applications).
+- **an application API key** (`cwk_…`): access to that application's own tasks, executions, webhooks and monitors only. Anything else answers `404`. See [Applications and API keys](../guide/applications).
 
 `GET /api/v1/meta` tells a caller who it is (`principal`), along with the server version and the available runners.
 
@@ -39,6 +39,11 @@ Every `/api/v1` request needs `Authorization: Bearer <token>`. The token is eith
 | `POST /api/v1/webhooks/{id}/test` | Send a `webhook.test` event. |
 | `GET /api/v1/webhooks/{id}/deliveries` and `/deliveries/{deliveryID}` | Delivery log, and one delivery with its payload. |
 | `POST /api/v1/webhooks/{id}/deliveries/{deliveryID}/redeliver` | Send a delivery again. |
+| `GET`, `POST /api/v1/monitors` | List or create [monitors](../guide/check-ins) of jobs that run elsewhere. The check-in URL is returned once, on create. |
+| `GET`, `PATCH`, `DELETE /api/v1/monitors/{id}` | Get, change (schedule, grace, enabled) or delete a monitor. |
+| `POST /api/v1/monitors/{id}/rotate-token` | Replace the check-in URL. |
+| `GET`, `POST /api/v1/monitors/{id}/check-ins` | Check-in history, or check in with a bearer token. |
+| `GET`, `POST /api/v1/check-ins/{token}`, `/start`, `/fail` | Check in from the job. No bearer token: the secret token in the path is the credential. |
 
 ## Pagination
 

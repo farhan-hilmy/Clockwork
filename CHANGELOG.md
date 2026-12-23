@@ -4,6 +4,23 @@ All notable changes to Clockwork. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- Check-ins: monitors for jobs that run outside Clockwork, such as ChatGPT and Claude scheduled tasks, Claude Code routines, or cron on another machine. The job calls a secret check-in URL when it starts, succeeds or fails, and Clockwork alerts when a check-in is late or reports a failure. See [Check-ins](https://farhan-hilmy.github.io/Clockwork/guide/check-ins).
+  - API: `/api/v1/monitors` for managing monitors, and `/api/v1/check-ins/{token}` (plus `/start` and `/fail`) for the jobs. GET is accepted for tools that can only open a URL.
+  - Webhook events `monitor.late`, `monitor.failed` and `monitor.recovered`.
+  - A **Monitors** page in the web UI, and a monitors count on the dashboard.
+  - MCP tools `list_monitors`, `get_monitor`, `create_monitor` and `check_in`.
+  - Metrics `clockwork_monitors{application,state}` and `clockwork_check_ins_total{kind}`.
+  - Settings `CLOCKWORK_PUBLIC_URL` (the base of check-in URLs) and `CLOCKWORK_APP_MAX_MONITORS` (default 100).
+  - The guide shows how to expose only the check-in path to the internet with a Cloudflare Tunnel or a reverse proxy.
+
+### Upgrading
+
+- One database migration (`00007_monitors`), which only adds tables. It runs at startup. Older instances ignore the new tables, so a rolling upgrade is safe, but only upgraded instances detect late monitors.
+- Webhook endpoints with an empty `events` list receive every event, so they start receiving `monitor.*` events once an application creates monitors. Receivers that don't switch on `type` should ignore types they don't know.
+- `CLOCKWORK_RETENTION` now also deletes check-ins older than the retention period.
+
 ## [0.3.0] - 2026-12-17
 
 ### Added

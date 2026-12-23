@@ -23,6 +23,11 @@ const NAV = [
   { to: "/tasks", label: "Tasks", icon: icon(<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>) },
   { to: "/executions", label: "Executions", icon: icon(<path d="M22 12h-4l-3 9L9 3l-3 9H2" />) },
   {
+    to: "/monitors",
+    label: "Monitors",
+    icon: icon(<><path d="M2 12h4l2-5 4 10 2-5h8" /><circle cx="19" cy="5" r="2" /></>),
+  },
+  {
     to: "/integrations",
     label: "Integrations",
     icon: icon(<><path d="M12 22v-5" /><path d="M9 8V2" /><path d="M15 8V2" /><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" /></>),

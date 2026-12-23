@@ -32,12 +32,17 @@ const (
 	EventExecutionInterrupted = "execution.interrupted" // shutdown or lost worker; may be retried
 	EventExecutionSkipped     = "execution.skipped"     // concurrency_policy=forbid
 	EventTest                 = "webhook.test"          // sent on request, to check an endpoint
+
+	EventMonitorLate      = "monitor.late"      // a monitored job missed its deadline
+	EventMonitorFailed    = "monitor.failed"    // a monitored job checked in with "fail"
+	EventMonitorRecovered = "monitor.recovered" // a late or failed job checked in with "success"
 )
 
 // EventTypes lists every event an endpoint can subscribe to.
 var EventTypes = []string{
 	EventExecutionStarted, EventExecutionSucceeded, EventExecutionFailed,
 	EventExecutionRetrying, EventExecutionInterrupted, EventExecutionSkipped, EventTest,
+	EventMonitorLate, EventMonitorFailed, EventMonitorRecovered,
 }
 
 // ValidEvent reports whether t is a known event type.

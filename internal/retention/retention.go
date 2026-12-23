@@ -1,5 +1,6 @@
-// Package retention deletes old finished history: executions and webhook
-// deliveries older than the configured period (CLOCKWORK_RETENTION).
+// Package retention deletes old finished history: executions, webhook
+// deliveries and monitor check-ins older than the configured period
+// (CLOCKWORK_RETENTION).
 //
 // Only finished rows are eligible. Queued and running executions and pending
 // webhook deliveries are never deleted, however old. Deletes run in small
@@ -74,6 +75,7 @@ func New(db *pgxpool.Pool, o Options) *Sweeper {
 type Result struct {
 	Executions int64
 	Deliveries int64
+	CheckIns   int64
 }
 
 // Run sweeps after StartDelay and then every Interval until ctx is canceled.
@@ -96,10 +98,12 @@ func (s *Sweeper) Run(ctx context.Context) {
 		r, err := s.Sweep(ctx)
 		switch {
 		case err != nil && ctx.Err() == nil:
-			s.o.Logger.Error("retention sweep failed", "err", err, "executions_deleted", r.Executions, "deliveries_deleted", r.Deliveries)
+			s.o.Logger.Error("retention sweep failed", "err", err, "executions_deleted", r.Executions, "deliveries_deleted", r.Deliveries,
+				"check_ins_deleted", r.CheckIns)
 			s.o.Metrics.BackgroundError("retention")
 		case err == nil:
 			s.o.Logger.Info("retention sweep", "executions_deleted", r.Executions, "deliveries_deleted", r.Deliveries,
+				"check_ins_deleted", r.CheckIns,
 				"cutoff", s.cutoff(), "duration_ms", time.Since(start).Milliseconds())
 		}
 	}
@@ -117,6 +121,7 @@ func (s *Sweeper) Sweep(ctx context.Context) (r Result, err error) {
 	defer func() {
 		s.o.Metrics.RetentionDeleted("executions", r.Executions)
 		s.o.Metrics.RetentionDeleted("webhook_deliveries", r.Deliveries)
+		s.o.Metrics.RetentionDeleted("check_ins", r.CheckIns)
 	}()
 	cutoff := s.cutoff()
 	// The conditions match the partial indexes from migration 00005.
@@ -133,6 +138,12 @@ func (s *Sweeper) Sweep(ctx context.Context) (r Result, err error) {
 			LIMIT $2)`, cutoff)
 	if err != nil {
 		return r, fmt.Errorf("delete webhook deliveries: %w", err)
+	}
+	// A monitor keeps its last check-in on its own row, so its whole history may go.
+	r.CheckIns, err = s.deleteBatches(ctx, `DELETE FROM check_ins WHERE id IN (
+			SELECT id FROM check_ins WHERE created_at < $1 LIMIT $2)`, cutoff)
+	if err != nil {
+		return r, fmt.Errorf("delete check-ins: %w", err)
 	}
 	return r, nil
 }
